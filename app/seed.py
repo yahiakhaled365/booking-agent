@@ -69,3 +69,16 @@ def initialize(db: Connection) -> None:
         ).fetchone()
         patient_ids.append(patient_id)
     seed_slots(db, patient_ids)
+
+
+def top_up_slots(db: Connection) -> None:
+    """Fill gaps in every doctor's schedule for the next five clinic days."""
+    for start in slot_times(date.today()):
+        db.execute(
+            """
+            INSERT INTO slots (doctor_id, start_time, status)
+            SELECT id, %s, 'free' FROM doctors
+            ON CONFLICT (doctor_id, start_time) DO NOTHING
+            """,
+            (start,),
+        )

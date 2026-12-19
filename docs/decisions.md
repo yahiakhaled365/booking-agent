@@ -21,3 +21,10 @@ That scarcity helps create booking conflicts in the simulation.
 Plain SQL keeps the tables, constraints and queries visible in the code.
 Skipping an ORM leaves fewer layers to understand when tracing a booking
 from Python to PostgreSQL.
+
+## 4. Fill missing slots at API startup
+
+After seeding, reuse the clinic schedule to add free slots for the next five
+working days. PostgreSQL skips existing doctor and time pairs, preserving
+bookings and past slots. This keeps setup simple, but the calendar advances
+only when the API starts.
