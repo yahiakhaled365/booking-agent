@@ -47,3 +47,37 @@ than five seconds. Invalid arguments and booking conflicts fail immediately.
 The system supplies the patient ID separately. No tool schema accepts it,
 and validation rejects extra arguments. This prevents a prompt from switching
 the patient whose appointments a tool can read or change.
+
+## 8. Stop after eight model calls
+
+Eight steps allow several lookups and a final answer while bounding the cost
+of a confused agent. Repeated identical tool calls stop the loop sooner.
+
+## 9. Limit context
+
+Keep the system prompt and the last 12 messages so recent choices remain
+available without resending an entire conversation. Cap each tool result at
+1,500 characters so long slot lists cannot dominate the prompt. Later rows
+may be cut off, so a narrower search may be needed.
+
+## 10. Version the system prompt
+
+A named prompt file makes the instructions used in an experiment easy to
+identify and compare. Insert clinic time at runtime so relative dates stay current.
+
+## 11. Use Cerebras Chat Completions
+
+Both configured models support tool calls through the OpenAI Python client.
+Keeping the provider format in one wrapper lets the booking tools stay independent.
+
+## 12. Limit requests per model
+
+The models have separate request allowances. A rolling minute per model
+reduces rejected requests and counts retries without delaying the other model.
+
+## 13. Check spending and cap output
+
+Check the recorded cost across sessions before each request. Cap completion
+tokens to bound the cost of a single answer, including reasoning. The check
+cannot reserve money for calls already in flight, so final spending can exceed
+the threshold.

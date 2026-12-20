@@ -28,3 +28,14 @@ CREATE TABLE IF NOT EXISTS bookings (
 
 CREATE UNIQUE INDEX IF NOT EXISTS one_confirmed_booking_per_slot
     ON bookings (slot_id) WHERE status = 'confirmed';
+
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT now(),
+    model text NOT NULL,
+    session_id text NOT NULL,
+    prompt_tokens integer NOT NULL,
+    completion_tokens integer NOT NULL,
+    latency_ms integer NOT NULL,
+    est_cost_usd numeric NOT NULL
+);
