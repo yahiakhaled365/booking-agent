@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app import clock, llm, tools
+from app import clock, escalation, llm, tools
 
 MAX_STEPS = 8
 PROMPT = Path(__file__).with_name("prompts").joinpath("system_v1.txt").read_text()
@@ -43,15 +43,24 @@ def handle_call(call: llm.Message, patient_id: int, seen: set[str]) -> llm.Messa
     return tools.run_tool(name, raw, patient_id)
 
 
+def summarize(call: llm.Message, result: llm.Message) -> llm.Message:
+    """Distinguish executed tools from proposed or blocked calls."""
+    function = call["function"]
+    outcome = result.get("stop_reason", "success" if result.get("ok") else "error")
+    return {"tool": function["name"], "args": function["arguments"],
+            "outcome": outcome, "error": result.get("error", {}).get("code")}
+
+
 def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
               model: str, trace: list[llm.Message]) -> llm.Message:
     """Alternate between the model and read tools for at most eight calls."""
     seen: set[str] = set()
+    consecutive = 0
     for _ in range(MAX_STEPS):
         response = llm.complete(context(messages), model, session_id)
         calls = response["tool_calls"]
         trace.append({"usage": response["usage"], "latency_ms": response["latency_ms"],
-                      "tool_calls": calls})
+                      "tool_calls": calls, "summary": []})
         if not calls:
             if not response["reply"].strip():
                 return {"stop_reason": "error", "reply": "The model returned no answer."}
@@ -59,10 +68,15 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
         messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
         for call in calls:
             result = handle_call(call, patient_id, seen)
+            trace[-1]["summary"].append(summarize(call, result))
             if "stop_reason" in result:
                 return result
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)[:1500]})
+            consecutive = 0 if result["ok"] else consecutive + 1
+            if consecutive == 2:
+                return {"stop_reason": "consecutive_tool_errors",
+                        "reply": "Two tool requests failed. Staff review is needed."}
     return {"stop_reason": "step_limit", "reply": "Step limit reached. Please narrow your request."}
 
 
@@ -75,14 +89,20 @@ def run_agent(patient_id: int, session_id: str, user_message: str, model: str) -
     try:
         if owner != patient_id:
             raise RuntimeError("Session belongs to another patient.")
-        result = run_steps(messages, patient_id, session_id, model, trace)
+        if escalation.emergency(user_message):
+            result = {"stop_reason": "emergency", "reply": escalation.EMERGENCY_REPLY}
+        else:
+            result = run_steps(messages, patient_id, session_id, model, trace)
     except RuntimeError as exc:
         result = {"stop_reason": "error", "reply": str(exc)}
     except Exception:
         result = {"stop_reason": "error", "reply": "Unable to process this request."}
-    if result["stop_reason"] in ("final", "pending_approval"):
-        if result["stop_reason"] == "pending_approval":
-            messages.pop()  # An unexecuted write has no matching tool response.
+    result = {"trace": trace, "pending_action": None, **result}
+    if result["stop_reason"] != "error":
+        if result["stop_reason"] in ("pending_approval", "loop_detected"):
+            messages.pop()  # A blocked call has no corresponding tool response.
         messages.append({"role": "assistant", "content": result["reply"]})
+    escalation.record_turn(session_id, patient_id, messages, result)
+    if result["stop_reason"] != "error":
         previous[:] = messages[-12:]
-    return {"trace": trace, "pending_action": None, **result}
+    return result

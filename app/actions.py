@@ -1,0 +1,59 @@
+from typing import Any
+
+from psycopg import Connection
+from psycopg.types.json import Json
+
+from app import tools
+from app.db import connect
+from app.tools.operations import error
+
+
+def audit(db: Connection, session: str, patient: int, event: str, detail: dict[str, Any]) -> None:
+    """Append an event within the transaction it describes."""
+    db.execute(
+        "INSERT INTO audit_log (session_id, patient_id, event, detail) VALUES (%s,%s,%s,%s)",
+        (session, patient, event, Json(detail)),
+    )
+
+
+def propose(db: Connection, session: str, action: dict[str, Any]) -> int:
+    """Save the validated proposal and record its assigned ID."""
+    patient = action["patient_id"]
+    action_id, = db.execute(
+        "INSERT INTO pending_actions (session_id, patient_id, tool, args) "
+        "VALUES (%s,%s,%s,%s) RETURNING id",
+        (session, patient, action["tool"], Json(action["args"])),
+    ).fetchone()
+    audit(db, session, patient, "proposed", {"id": action_id, **action})
+    return action_id
+
+
+def decide(action_id: int, patient: int, approve: bool) -> dict[str, Any]:
+    """Lock the proposal through the decision, optional write and audit."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT session_id, patient_id, tool, args, status FROM pending_actions "
+            "WHERE id = %s FOR UPDATE", (action_id,),
+        ).fetchone()
+        if not row:
+            return error("NOT_FOUND", "Action not found.")
+        session, owner, tool, args, status = row
+        if patient != owner:
+            return error("NOT_OWNER", "This action belongs to another patient.")
+        if status == "pending":
+            status, = db.execute("""
+                UPDATE pending_actions SET decided_at = clock_timestamp(),
+                    status = CASE WHEN created_at + interval '10 minutes' <= clock_timestamp()
+                                  THEN 'expired' ELSE %s END
+                WHERE id = %s RETURNING status
+            """, ("approved" if approve else "rejected", action_id)).fetchone()
+            audit(db, session, owner, status, {"id": action_id})
+            if status == "approved":
+                result = tools.run_tool(tool, args, owner, approval_db=db)
+                audit(db, session, owner, "tool_call", {"id": action_id, "tool": tool, "result": result})
+                return result
+            if status == "rejected":
+                return {"ok": True, "data": {"id": action_id, "status": status}}
+        if status == "expired":
+            return error("EXPIRED", "The action has expired.")
+        return error("ALREADY_DECIDED", "The action has already been decided.")

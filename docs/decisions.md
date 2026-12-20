@@ -81,3 +81,47 @@ Check the recorded cost across sessions before each request. Cap completion
 tokens to bound the cost of a single answer, including reasoning. The check
 cannot reserve money for calls already in flight, so final spending can exceed
 the threshold.
+
+## 14. Require patient approval for all booking changes
+
+Booking reserves a scarce slot. Cancelling releases it to another patient,
+so the original appointment may be impossible to recover. Every autonomy
+setting requires the patient to confirm either change. Only the approval
+handler supplies the locked database transaction to the tool dispatcher.
+An approval records consent even if the slot has since been taken. The tool
+result records whether the change succeeded.
+
+## 15. Expire proposals after ten minutes
+
+Ten minutes gives patients time to review a proposal while limiting stale
+decisions. A proposal does not hold a slot. The first decision attempt by the
+owner after expiry marks it expired and logs the event once. A row lock
+prevents simultaneous decisions from processing the same proposal twice.
+
+## 16. Keep the audit log append-only
+
+PostgreSQL triggers reject UPDATE, DELETE and TRUNCATE even if application
+code issues those commands by mistake. They protect against application bugs.
+The database owner can disable or remove them. A restricted database role
+for the application is planned for the security phase.
+
+## 17. Escalate when the agent stops making progress
+
+Two consecutive tool errors in one turn suggest retrying is unlikely to help.
+A successful tool call resets that streak. Repeated identical calls and the
+eight-step limit also trigger staff review. Store the latest ten messages
+and a summary of tool calls so staff can see the recent problem.
+
+Start at 100 points. Deduct 25 for each tool error and 10 per model call
+after four, allowing ordinary lookups without a penalty. Escalate below 60,
+so two separated errors also qualify. At exactly 60 the score alone does
+not trigger escalation. Emergencies, loop detection and the step limit set
+the score to zero. These initial weights measure workflow reliability and
+have not been calibrated as probabilities of correctness.
+
+## 18. Check emergencies before contacting the model
+
+Explicit English and Arabic symptom or emergency phrases trigger a fixed
+message directing patients to local emergency services. This avoids waiting
+for a model or asking it for medical advice. The phrase list can miss unusual
+wording or flag benign messages and cannot perform clinical triage.

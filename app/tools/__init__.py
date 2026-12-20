@@ -23,9 +23,15 @@ def tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
-def _attempt(function: Callable[..., ops.Result], args: ops.ToolInput, patient_id: int) -> ops.Result:
+def _attempt(function: Callable[..., ops.Result], args: ops.ToolInput, patient_id: int,
+             approval_db: psycopg.Connection | None) -> ops.Result:
     """Run one transaction and roll back before reporting database errors."""
     try:
+        if approval_db is not None:
+            # A savepoint lets a timed-out attempt roll back without losing the action lock.
+            with approval_db.transaction():
+                approval_db.execute("SET LOCAL statement_timeout = '5s'")
+                return function(approval_db, args, patient_id)
         with connect() as db:
             db.execute("SET LOCAL statement_timeout = '5s'")
             return function(db, args, patient_id)
@@ -37,7 +43,8 @@ def _attempt(function: Callable[..., ops.Result], args: ops.ToolInput, patient_i
         return ops.error("DB_UNAVAILABLE", "Database temporarily unavailable.", True)
 
 
-def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int) -> ops.Result:
+def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
+             approval_db: psycopg.Connection | None = None) -> ops.Result:
     """Validate public arguments and supply the trusted session ID separately."""
     try:
         if not isinstance(name, str) or name not in TOOLS:
@@ -50,12 +57,14 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int) -> ops.
         else:
             args = model.model_validate(raw_args)
 
-        result = _attempt(function, args, patient_id)
+        if name in ("book_slot", "cancel_booking") and approval_db is None:
+            return ops.error("APPROVAL_REQUIRED", "This action requires patient approval.")
+        result = _attempt(function, args, patient_id, approval_db)
         for delay in (0.1, 0.2):
             if result["ok"] or not result["error"]["retryable"]:
                 break
             sleep(delay)
-            result = _attempt(function, args, patient_id)
+            result = _attempt(function, args, patient_id, approval_db)
         return result
     except ValidationError:
         return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")

@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from psycopg import Connection
 from pydantic import ValidationError
 
 from app import agent, llm, tools
@@ -9,7 +10,7 @@ from app.main import ChatRequest, chat
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> Mock:
+def fake(monkeypatch: pytest.MonkeyPatch, clinic: Connection) -> Mock:
     """Replace both external boundaries before exercising the agent."""
     client = Mock()
     monkeypatch.setattr(agent, "history", {})
@@ -56,6 +57,12 @@ def test_loop(fake: Mock) -> None:
     fake.return_value = answer("get_my_bookings")
     assert agent.run_agent(1, "a", "list", "fake")["stop_reason"] == "loop_detected"
     assert tools.run_tool.call_count == 1
+    fake.return_value = answer()
+    agent.run_agent(1, "a", "try again", "fake")
+    messages = fake.call_args.args[0]
+    for index, message in enumerate(messages):
+        if message.get("tool_calls"):
+            assert messages[index + 1]["role"] == "tool"
 
 
 @pytest.mark.parametrize("name,field", [("book_slot", "slot_id"), ("cancel_booking", "booking_id")])
@@ -65,7 +72,7 @@ def test_approval(fake: Mock, name: str, field: str) -> None:
     fake.return_value = answer(name, **args)
     result = chat(ChatRequest(patient_id=2, session_id="a", message="please"))
     assert result["stop_reason"] == "pending_approval"
-    assert result["pending_action"] == {"tool": name, "args": args, "patient_id": 2}
+    assert result["pending_action"] == {"id": 1, "tool": name, "args": args, "patient_id": 2}
     tools.run_tool.assert_not_called()
     assert fake.call_count == 1
 

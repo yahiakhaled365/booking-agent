@@ -5,8 +5,10 @@ from typing import Any, AsyncIterator, Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from app.actions import decide
 from app.agent import run_agent
 from app.db import connect
+from app.escalation import open_escalations
 from app.seed import initialize, top_up_slots
 
 
@@ -39,3 +41,25 @@ def chat(request: ChatRequest) -> dict[str, Any]:
     """Run the agent with the selected model, defaulting to small."""
     model = os.environ["MODEL_SMALL" if request.model == "small" else "MODEL_MAIN"]
     return run_agent(request.patient_id, request.session_id, request.message, model)
+
+
+class Decision(BaseModel):
+    patient_id: int = Field(gt=0, strict=True)
+
+
+@app.post("/actions/{id}/approve")
+def approve(id: int, request: Decision) -> dict[str, Any]:
+    """Execute the stored action once for its owner."""
+    return decide(id, request.patient_id, True)
+
+
+@app.post("/actions/{id}/reject")
+def reject(id: int, request: Decision) -> dict[str, Any]:
+    """Decline the action without executing it."""
+    return decide(id, request.patient_id, False)
+
+
+@app.get("/escalations")
+def escalations() -> list[dict[str, Any]]:
+    """List open cases for human review."""
+    return open_escalations()

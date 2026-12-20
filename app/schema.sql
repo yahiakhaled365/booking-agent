@@ -39,3 +39,45 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     latency_ms integer NOT NULL,
     est_cost_usd numeric NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pending_actions (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    session_id text NOT NULL,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    tool text NOT NULL CHECK (tool IN ('book_slot', 'cancel_booking')),
+    args json NOT NULL,
+    status text NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    decided_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT clock_timestamp(),
+    session_id text NOT NULL,
+    patient_id integer NOT NULL,
+    event text NOT NULL,
+    detail json NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION prevent_audit_changes() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only';
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER audit_append_only
+BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_log
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_changes();
+
+CREATE TABLE IF NOT EXISTS escalations (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT clock_timestamp(),
+    session_id text NOT NULL,
+    patient_id integer NOT NULL,
+    reason text NOT NULL,
+    context json NOT NULL,
+    status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed'))
+);
