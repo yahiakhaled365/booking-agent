@@ -28,3 +28,22 @@ After seeding, reuse the clinic schedule to add free slots for the next five
 working days. PostgreSQL skips existing doctor and time pairs, preserving
 bookings and past slots. This keeps setup simple, but the calendar advances
 only when the API starts.
+
+## 5. Start with four booking tools
+
+Checking availability and listing my bookings cover the two reads. Booking
+and cancelling cover the two writes. Listing bookings lets a patient choose
+by doctor and time without having to remember a booking ID.
+
+## 6. Limit database waits and retries
+
+A five-second PostgreSQL statement timeout limits how long a query can wait
+on a busy slot. Two retries after short pauses give temporary failures time
+to clear. A statement can run three times, so the entire call can take longer
+than five seconds. Invalid arguments and booking conflicts fail immediately.
+
+## 7. Take patient identity from the session
+
+The system supplies the patient ID separately. No tool schema accepts it,
+and validation rejects extra arguments. This prevents a prompt from switching
+the patient whose appointments a tool can read or change.

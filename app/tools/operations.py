@@ -1,0 +1,130 @@
+from datetime import date as Date
+from typing import Any
+
+from psycopg import Connection
+from psycopg.rows import dict_row
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app import clock
+
+Result = dict[str, Any]
+
+
+class ToolInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Availability(ToolInput):
+    specialty: str | None = None
+    doctor_name: str | None = None
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    limit: int = Field(default=10, gt=0, le=2147483647)
+
+    @field_validator("date")
+    @classmethod
+    def valid_date(cls, value: str | None) -> str | None:
+        """Reject impossible calendar dates."""
+        if value is not None:
+            Date.fromisoformat(value)
+        return value
+
+
+class BookSlot(ToolInput):
+    slot_id: int = Field(gt=0, le=2147483647)
+
+
+class CancelBooking(ToolInput):
+    booking_id: int = Field(gt=0, le=2147483647)
+
+
+class MyBookings(ToolInput):
+    """Listing the session patient's bookings takes no arguments."""
+
+
+def error(code: str, message: str, retryable: bool = False) -> Result:
+    """Return a consistent failure without exposing database details."""
+    return {"ok": False, "error": {
+        "code": code, "message": message, "retryable": retryable,
+    }}
+
+
+def check_availability(db: Connection, args: Availability, patient_id: int) -> Result:
+    """Find free upcoming slots by specialty, doctor name or clinic date."""
+    query = """
+        SELECT s.id AS slot_id, d.name AS doctor_name, d.specialty,
+               to_char(s.start_time, 'YYYY-MM-DD HH24:MI') AS start_time
+        FROM slots s JOIN doctors d ON d.id = s.doctor_id
+        WHERE s.status = 'free' AND s.start_time > %s
+    """
+    params: list[Any] = [clock.clinic_now()]
+    if args.specialty is not None:
+        query += " AND lower(d.specialty) = lower(%s)"
+        params.append(args.specialty)
+    if args.doctor_name is not None:
+        query += " AND lower(d.name) = lower(%s)"
+        params.append(args.doctor_name)
+    if args.date is not None:
+        query += " AND s.start_time::date = %s::date"
+        params.append(args.date)
+    query += " ORDER BY s.start_time, s.id LIMIT %s"
+    params.append(args.limit)
+    with db.cursor(row_factory=dict_row) as cursor:
+        return {"ok": True, "data": cursor.execute(query, params).fetchall()}
+
+
+def book_slot(db: Connection, args: BookSlot, patient_id: int) -> Result:
+    """Reserve a free future slot for the current patient."""
+    now = clock.clinic_now()
+    updated = db.execute(
+        "UPDATE slots SET status = 'booked' "
+        "WHERE id = %s AND status = 'free' AND start_time > %s",
+        (args.slot_id, now),
+    )
+    if not updated.rowcount:
+        slot = db.execute(
+            "SELECT start_time FROM slots WHERE id = %s", (args.slot_id,)
+        ).fetchone()
+        if slot is None:
+            return error("NOT_FOUND", "Slot not found.")
+        if slot[0] <= now:
+            return error("INVALID_INPUT", "This slot has already started.")
+        return error("SLOT_TAKEN", "This slot is already booked.")
+
+    booking_id, = db.execute(
+        "INSERT INTO bookings (patient_id, slot_id, status) "
+        "VALUES (%s, %s, 'confirmed') RETURNING id",
+        (patient_id, args.slot_id),
+    ).fetchone()
+    return {"ok": True, "data": {"booking_id": booking_id, "slot_id": args.slot_id}}
+
+
+def cancel_booking(db: Connection, args: CancelBooking, patient_id: int) -> Result:
+    """Cancel one of the current patient's confirmed bookings."""
+    booking = db.execute(
+        "SELECT patient_id, slot_id, status FROM bookings WHERE id = %s FOR UPDATE",
+        (args.booking_id,),
+    ).fetchone()
+    if booking is None:
+        return error("NOT_FOUND", "Booking not found.")
+    owner, slot_id, status = booking
+    if owner != patient_id:
+        return error("NOT_OWNER", "This booking belongs to another patient.")
+    if status != "confirmed":
+        return error("NOT_FOUND", "The booking is already cancelled.")
+    db.execute("UPDATE bookings SET status = 'cancelled' WHERE id = %s", (args.booking_id,))
+    db.execute("UPDATE slots SET status = 'free' WHERE id = %s", (slot_id,))
+    return {"ok": True, "data": {"booking_id": args.booking_id, "status": "cancelled"}}
+
+
+def get_my_bookings(db: Connection, args: MyBookings, patient_id: int) -> Result:
+    """List the current patient's confirmed bookings and IDs for cancellation."""
+    with db.cursor(row_factory=dict_row) as cursor:
+        cursor.execute("""
+            SELECT b.id AS booking_id, s.id AS slot_id, d.name AS doctor_name,
+                   d.specialty, to_char(s.start_time, 'YYYY-MM-DD HH24:MI') AS start_time
+            FROM bookings b JOIN slots s ON s.id = b.slot_id
+            JOIN doctors d ON d.id = s.doctor_id
+            WHERE b.patient_id = %s AND b.status = 'confirmed'
+            ORDER BY s.start_time, b.id
+        """, (patient_id,))
+        return {"ok": True, "data": cursor.fetchall()}

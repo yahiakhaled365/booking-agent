@@ -4,6 +4,8 @@ from random import Random
 
 from psycopg import Connection
 
+from app import clock
+
 PATIENTS = [
     "Amal Noor", "Basma Ali", "Dina Adel", "Farah Omar", "Hala Samir",
     "Iman Nabil", "Jana Fady", "Laila Amin", "Mona Zaki", "Nada Tarek",
@@ -31,7 +33,7 @@ def slot_times(today: date) -> list[datetime]:
 
 def seed_slots(db: Connection, patient_ids: list[int]) -> None:
     """Create each doctor's schedule and confirm one fifth of the slots."""
-    starts = slot_times(date.today())
+    starts = slot_times(clock.clinic_now().date())
     rng = Random(42)
     for doctor in DOCTORS:
         doctor_id, = db.execute(
@@ -73,7 +75,7 @@ def initialize(db: Connection) -> None:
 
 def top_up_slots(db: Connection) -> None:
     """Fill gaps in every doctor's schedule for the next five clinic days."""
-    for start in slot_times(date.today()):
+    for start in slot_times(clock.clinic_now().date()):
         db.execute(
             """
             INSERT INTO slots (doctor_id, start_time, status)

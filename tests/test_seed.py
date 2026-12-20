@@ -1,9 +1,9 @@
-from datetime import date
 from typing import Iterator
 
 import pytest
 from psycopg import Connection
 
+from app import clock
 from app.db import connect
 from app.seed import initialize, slot_times, top_up_slots
 
@@ -75,6 +75,6 @@ def test_top_up_past_calendar(clinic: Connection) -> None:
     expected = {
         (doctor_id, start, "free")
         for doctor_id, in clinic.execute("SELECT id FROM doctors")
-        for start in slot_times(date.today())
+        for start in slot_times(clock.clinic_now().date())
     }
     assert {(doctor, start, status) for _, doctor, start, status in slots - past} == expected
