@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +8,10 @@ from pydantic import ValidationError
 from app import clock, escalation, llm, tools
 
 MAX_STEPS = 8
-PROMPT = Path(__file__).with_name("prompts").joinpath("system_v1.txt").read_text()
+VERSION = os.getenv("PROMPT_VERSION", "v2")
+if VERSION not in ("v1", "v2"):
+    raise ValueError("PROMPT_VERSION must be v1 or v2")
+PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 history: dict[str, tuple[int, list[llm.Message]]] = {}
 
 

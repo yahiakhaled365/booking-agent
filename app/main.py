@@ -9,6 +9,7 @@ from app.actions import decide
 from app.agent import run_agent
 from app.db import connect
 from app.escalation import open_escalations
+from app.memory import sync_faq
 from app.seed import initialize, top_up_slots
 
 
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with connect() as connection:
         initialize(connection)
         top_up_slots(connection)
+        sync_faq(connection)
     yield
 
 app = FastAPI(openapi_url=None, lifespan=lifespan)

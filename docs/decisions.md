@@ -125,3 +125,35 @@ Explicit English and Arabic symptom or emergency phrases trigger a fixed
 message directing patients to local emergency services. This avoids waiting
 for a model or asking it for medical advice. The phrase list can miss unusual
 wording or flag benign messages and cannot perform clinical triage.
+
+## 19. Choose vector retrieval for clinic FAQs
+
+Each of the 15 short documents covers one clinic topic. A filename is the
+citation ID. Startup compares titles and bodies with the mounted files,
+embeds only new or changed content and removes deleted documents. MiniLM runs
+locally from the image. Exact cosine search is enough for 15 vectors.
+Retrieval is English-only. Arabic questions are a known limitation.
+
+The 40 labelled questions include 35 answerable cases and 5 unsupported ones.
+We set a minimum of 30 answerable cases to make the percentages less sensitive
+to any one question. This small benchmark still has uncertainty. Easy wording
+can make lexical and semantic retrieval tie, so 15 paraphrases share no content
+words with their target after tokenization. BM25 uses BM25Plus with delta
+zero for positive term weights and zero scores when no keywords match.
+
+| Method | Recall@1 | Recall@3 | Recall@5 |
+| --- | --- | --- | --- |
+| BM25 | 18/35 (51.43%) | 20/35 (57.14%) | 20/35 (57.14%) |
+| Vector | 32/35 (91.43%) | 34/35 (97.14%) | 35/35 (100%) |
+
+These are rankings before the no-match check. The agent sees three results,
+so recall@3 decides the winner, with recall@1 as the tie-breaker. Vector won
+outright. It found 14 of the 15 paraphrases in the top three. BM25 found none.
+
+We tuned the minimum top scores of 2.71 for BM25 and 0.32 for vector search
+on the same five unsupported questions. Both rejected all five. This is an
+optimistic estimate because the questions were reused. The cutoffs also
+rejected 20 answerable BM25 queries and 4 answerable vector queries. After
+filtering, recall@3 was 15/35 (42.86%) and 30/35 (85.71%) respectively.
+Scores use different scales and cannot be compared directly across methods.
+See [the saved rankings and misses](../evals/results/retrieval.json).

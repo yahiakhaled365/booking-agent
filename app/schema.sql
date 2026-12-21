@@ -1,3 +1,12 @@
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+
+CREATE TABLE IF NOT EXISTS faq_documents (
+    id text PRIMARY KEY,
+    title text NOT NULL,
+    body text NOT NULL,
+    embedding public.vector(384) NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS patients (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL,

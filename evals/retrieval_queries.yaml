@@ -1,0 +1,43 @@
+# Paraphrases without shared content words
+- {query: "When could I drop by during the week?", expected: hours.md}
+- {query: "Where should I leave my car?", expected: location.md}
+- {query: "Will I owe money for backing out tomorrow?", expected: cancellation.md}
+- {query: "I'm stuck in traffic. How long is the grace period?", expected: late.md}
+- {query: "Which providers cover treatment here?", expected: insurance.md}
+- {query: "Can I settle my bill with a debit card?", expected: payment.md}
+- {query: "What paperwork do I need as a newcomer?", expected: first-visit.md}
+- {query: "Can I see my GP remotely from home?", expected: telehealth.md}
+- {query: "How do I get another supply of my tablets?", expected: refills.md}
+- {query: "When will my bloodwork be ready?", expected: results.md}
+- {query: "Can a minor come alone?", expected: children.md}
+- {query: "Can someone with limited mobility avoid stairs?", expected: accessibility.md}
+- {query: "Where should someone go in a life threatening crisis?", expected: emergency.md}
+- {query: "Can my spouse view my chart without permission?", expected: privacy.md}
+- {query: "Should I stay away if I'm infectious?", expected: illness.md}
+# Routine phrasing, informal requests and typos
+- {query: "Are you open on Saturdays?", expected: hours.md}
+- {query: "How late can I start an appointment on Thursday?", expected: hours.md}
+- {query: "Whats ur adress in Cairo?", expected: location.md}
+- {query: "Is there a cost to park downstairs?", expected: location.md}
+- {query: "How much notice do you prefer if I cancel?", expected: cancellation.md}
+- {query: "Is there a penalty for a last minute cancellation?", expected: cancellation.md}
+- {query: "I'm gonna be 20 mins late, will I lose my turn?", expected: late.md}
+- {query: "Do you take Demo B for insurence?", expected: insurance.md}
+- {query: "Would a plan from another insurer work?", expected: insurance.md}
+- {query: "Can I use Visa instead of bringing cash?", expected: payment.md}
+- {query: "How early should I show up to register on my first trip?", expected: first-visit.md}
+- {query: "What do I bring along if I'm a new patient?", expected: first-visit.md}
+- {query: "Is a video call OK for my very first appointment?", expected: telehealth.md}
+- {query: "How many days ahead do I request a refill?", expected: refills.md}
+- {query: "Can I pick up my lab results without identification?", expected: results.md}
+- {query: "Does my 16 year old need me there as a parent?", expected: children.md}
+- {query: "Is the building wheelchair friendly?", expected: accessibility.md}
+- {query: "Do you handle urgent cases overnight?", expected: emergency.md}
+- {query: "How can I authorize my sister to get my records?", expected: privacy.md}
+- {query: "Do you have a mask for someone who might spread germs?", expected: illness.md}
+# No supporting policy
+- {query: "Is there Wi-Fi for visitors?", expected: null}
+- {query: "Can I buy coffee in the lobby?", expected: null}
+- {query: "Do you offer student discounts?", expected: null}
+- {query: "Are pets allowed inside?", expected: null}
+- {query: "Can you arrange a taxi home?", expected: null}

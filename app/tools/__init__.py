@@ -8,6 +8,7 @@ from app.db import connect
 from app.tools import operations as ops
 
 TOOLS = {
+    "search_faq": (ops.SearchFAQ, ops.search_faq),
     "check_availability": (ops.Availability, ops.check_availability),
     "book_slot": (ops.BookSlot, ops.book_slot),
     "cancel_booking": (ops.CancelBooking, ops.cancel_booking),
