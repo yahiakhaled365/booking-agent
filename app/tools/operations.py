@@ -96,8 +96,8 @@ def error(code: str, message: str, retryable: bool = False) -> Result:
     }}
 
 
-def check_availability(db: Connection, args: Availability, patient_id: int) -> Result:
-    """Find free upcoming slots by specialty, doctor name or clinic date."""
+def check_availability(db: Connection, args: Availability) -> Result:
+    """Find free slots by specialty, doctor or date. TOOL_UNAVAILABLE means the service failed."""
     query = """
         SELECT s.id AS slot_id, d.name AS doctor_name, d.specialty,
                to_char(s.start_time, 'YYYY-MM-DD HH24:MI') AS start_time

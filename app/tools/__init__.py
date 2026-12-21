@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from app.db import connect
 from app.tools import operations as ops
+from app import mcp_client
 
 TOOLS = {
     "search_faq": (ops.SearchFAQ, ops.search_faq),
@@ -26,24 +27,35 @@ def tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
-def _attempt(function: Callable[..., ops.Result], args: ops.ToolInput, patient_id: int,
-             approval_db: psycopg.Connection | None) -> ops.Result:
-    """Run one transaction and roll back before reporting database errors."""
+def database_attempt(operation: Callable[[psycopg.Connection], ops.Result],
+                     approval_db: psycopg.Connection | None = None) -> ops.Result:
+    """Run one transaction or savepoint without retrying."""
     try:
         if approval_db is not None:
             # A savepoint lets a timed-out attempt roll back without losing the action lock.
             with approval_db.transaction():
                 approval_db.execute("SET LOCAL statement_timeout = '5s'")
-                return function(approval_db, args, patient_id)
+                return operation(approval_db)
         with connect() as db:
             db.execute("SET LOCAL statement_timeout = '5s'")
-            return function(db, args, patient_id)
+            return operation(db)
     except psycopg.errors.QueryCanceled:
         return ops.error("TIMEOUT", "The database statement timed out.", True)
     except psycopg.errors.ForeignKeyViolation:
         return ops.error("NOT_FOUND", "Patient or slot not found.")
     except psycopg.OperationalError:
         return ops.error("DB_UNAVAILABLE", "Database temporarily unavailable.", True)
+
+
+def with_retries(attempt: Callable[[], ops.Result]) -> ops.Result:
+    """Retry transient failures twice, for both local and remote tools."""
+    result = attempt()
+    for delay in (0.1, 0.2):
+        if result["ok"] or not result["error"]["retryable"]:
+            break
+        sleep(delay)
+        result = attempt()
+    return result
 
 
 def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
@@ -64,13 +76,10 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
             return ops.error("APPROVAL_REQUIRED", "This action requires patient approval.")
         if name == "save_preference":
             function = partial(function, session_id=session_id)
-        result = _attempt(function, args, patient_id, approval_db)
-        for delay in (0.1, 0.2):
-            if result["ok"] or not result["error"]["retryable"]:
-                break
-            sleep(delay)
-            result = _attempt(function, args, patient_id, approval_db)
-        return result
+        if name == "check_availability":
+            return with_retries(lambda: mcp_client.availability(args.model_dump()))
+        operation = partial(function, args=args, patient_id=patient_id)
+        return with_retries(lambda: database_attempt(operation, approval_db))
     except ValidationError:
         return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")
     except Exception:

@@ -1,13 +1,26 @@
+from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Iterator
+from typing import Any, AsyncIterator, Iterator
 from uuid import uuid4
 
+import httpx
 import pytest
+from mcp.client.streamable_http import streamable_http_client
 from psycopg import Connection, sql
 
-from app import clock
+from app import clock, mcp_client, mcp_server
 from app.db import connect
 from app.seed import initialize
+
+
+@asynccontextmanager
+async def isolated_transport(url: str) -> AsyncIterator[Any]:
+    """Run the real MCP handlers in this process so they share the test schema and clock."""
+    manager = mcp_server.make_manager()
+    transport = httpx.ASGITransport(app=mcp_server.http_app(manager))
+    async with manager.run(), httpx.AsyncClient(transport=transport) as client:
+        async with streamable_http_client(url, http_client=client) as streams:
+            yield streams
 
 
 @pytest.fixture
@@ -17,6 +30,8 @@ def clinic(monkeypatch: pytest.MonkeyPatch) -> Iterator[Connection]:
     schema = sql.Identifier(name)
     monkeypatch.setattr(clock, "clinic_now", lambda: datetime(2026, 12, 20, 12))
     monkeypatch.setenv("PGOPTIONS", f"-c search_path={name}")
+    monkeypatch.setenv("MCP_URL", "http://mcp:8001/mcp")
+    monkeypatch.setattr(mcp_client, "streamable_http_client", isolated_transport)
     with connect() as db:
         db.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
         assert db.execute("SELECT current_schema()").fetchone() == (name,)

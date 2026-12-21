@@ -13,14 +13,31 @@ services:
       timeout: 3s
       retries: 20
 
-  api:
-    build: .
-    environment:
+  mcp:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    command: ["python", "-m", "app.mcp_server"]
+    environment: &clinic
       POSTGRES_HOST: db
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: ${POSTGRES_DB:?}
       CLINIC_TZ: ${CLINIC_TZ:-Africa/Cairo}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://mcp:8001/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-api
+    environment:
+      <<: *clinic
+      MCP_URL: ${MCP_URL:-http://mcp:8001/mcp}
       PROMPT_VERSION: ${PROMPT_VERSION:-v3}
       FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
       LLM_API_KEY: ${LLM_API_KEY}
@@ -37,7 +54,7 @@ services:
       PRICE_SMALL_IN: ${PRICE_SMALL_IN}
       PRICE_SMALL_OUT: ${PRICE_SMALL_OUT}
     depends_on:
-      db:
+      mcp:
         condition: service_healthy
     volumes:
       - ./data/faq:/app/data/faq:ro

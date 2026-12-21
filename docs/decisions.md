@@ -191,3 +191,46 @@ At most four short values fit in a small reference block. Reading them before
 each model call lets a new choice affect the next search without another tool
 round trip. The system supplies the patient ID and labels the values as data
 that cannot change the assistant's rules.
+
+## 23. Expose only availability through MCP
+
+Availability reads the schedule without patient identity or patient records.
+Repeating a lookup cannot change a booking. This makes it a small first step
+with limited impact if the service fails. The other five tools run in the API.
+Booking and cancellation depend on trusted patient identity and the approval
+gate. Saving preferences also needs trusted identity and an audit entry.
+The server shares the Pydantic model and SQL operation with the clinic code.
+
+Use the official MCP Python SDK with stateless Streamable HTTP and JSON
+responses. Compose can start and check the service independently using the
+same API image. Only the internal hostname mcp on port 8001 is allowed for
+MCP requests. Publishing the port would expose an unnecessary access path.
+Host validation does not authenticate callers. The service currently shares
+the API database credentials. A restricted database role is planned for the
+security phase.
+
+After one warm-up pair, 20 paired searches for three slots from the API
+container returned identical results. Median times were 5.37 ms for a direct
+database attempt and 20.04 ms through MCP. The median of the paired differences
+was 14.56 ms. This local measurement includes dispatch, client and session
+setup, HTTP and serialization. It does not isolate network latency.
+
+## 24. Keep one retry policy for tools
+
+The dispatcher retries only retryable errors, at most twice, after 0.1 and
+0.2 seconds. Neither the MCP client nor the server adds a retry loop.
+Each availability attempt has a five-second deadline covering initialization,
+the tool request and session cleanup. Three stalled attempts budget 15.3
+seconds including backoff, plus scheduling and cancellation overhead.
+An immediate connection refusal uses only the backoff and processing time.
+
+| Tool error code | Meaning |
+| --- | --- |
+| INVALID_INPUT | Arguments or values failed validation. |
+| NOT_FOUND | A requested record was missing. |
+| SLOT_TAKEN | Another booking holds the slot. |
+| NOT_OWNER | The booking belongs to another patient. |
+| APPROVAL_REQUIRED | A write requires the trusted approval path. |
+| TIMEOUT | PostgreSQL cancelled a statement that took too long. |
+| DB_UNAVAILABLE | A database operation failed. |
+| TOOL_UNAVAILABLE | The MCP service was unreachable, timed out or returned a protocol error. This is retryable. |
