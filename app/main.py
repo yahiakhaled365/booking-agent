@@ -10,6 +10,7 @@ from app.agent import run_agent
 from app.db import connect
 from app.escalation import open_escalations
 from app.memory import sync_faq
+from app.memory.preferences import delete_expired
 from app.seed import initialize, top_up_slots
 
 
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Prepare the database before accepting requests."""
     with connect() as connection:
         initialize(connection)
+        delete_expired(connection)
         top_up_slots(connection)
         sync_faq(connection)
     yield

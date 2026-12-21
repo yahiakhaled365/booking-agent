@@ -157,3 +157,37 @@ rejected 20 answerable BM25 queries and 4 answerable vector queries. After
 filtering, recall@3 was 15/35 (42.86%) and 30/35 (85.71%) respectively.
 Scores use different scales and cannot be compared directly across methods.
 See [the saved rankings and misses](../evals/results/retrieval.json).
+
+## 20. Keep four scheduling preferences per patient
+
+Tool 6, `save_preference`, accepts a doctor from the clinic directory, morning
+or afternoon, Sunday through Thursday, or English or Arabic. Matching ignores
+case. We store the directory spelling or the exact allowed value. Each patient
+has one row per key, so the four keys also limit the number of rows to four.
+
+Stale or invented preferences could hide a useful option. The prompt asks
+the agent to save only explicit preferences and to prioritise matching slots
+while still offering alternatives. Medical details are sensitive and outside
+the scope of scheduling. There is no free-text key, and no accepted value can
+carry an arbitrary diagnosis or medical note. Even a planted FAQ that misleads
+the model can only cause a choice from these narrow lists. Validation cannot
+prove the patient actually wanted that choice.
+
+Saving needs no separate approval. It changes only the current patient's
+preferences, can be reversed by replacing a value, and cannot reserve or
+release a slot. Every successful save and its memory_saved audit event
+commit together. The audit records the canonical key and value.
+
+## 21. Refresh preferences for 90 days
+
+Ninety days represents roughly one follow-up cycle for this fictional clinic.
+Replacing a preference restarts that period. Each read uses the clinic clock
+to exclude expired rows immediately. Startup removes those rows from memory.
+The append-only audit history remains separate from this expiry policy.
+
+## 22. Include active preferences in each system prompt
+
+At most four short values fit in a small reference block. Reading them before
+each model call lets a new choice affect the next search without another tool
+round trip. The system supplies the patient ID and labels the values as data
+that cannot change the assistant's rules.

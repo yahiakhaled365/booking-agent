@@ -1,3 +1,4 @@
+from functools import partial
 from time import sleep
 from typing import Any, Callable
 
@@ -13,6 +14,7 @@ TOOLS = {
     "book_slot": (ops.BookSlot, ops.book_slot),
     "cancel_booking": (ops.CancelBooking, ops.cancel_booking),
     "get_my_bookings": (ops.MyBookings, ops.get_my_bookings),
+    "save_preference": (ops.SavePreference, ops.save_preference),
 }
 
 
@@ -45,7 +47,7 @@ def _attempt(function: Callable[..., ops.Result], args: ops.ToolInput, patient_i
 
 
 def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
-             approval_db: psycopg.Connection | None = None) -> ops.Result:
+             approval_db: psycopg.Connection | None = None, session_id: str = "direct") -> ops.Result:
     """Validate public arguments and supply the trusted session ID separately."""
     try:
         if not isinstance(name, str) or name not in TOOLS:
@@ -60,6 +62,8 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
 
         if name in ("book_slot", "cancel_booking") and approval_db is None:
             return ops.error("APPROVAL_REQUIRED", "This action requires patient approval.")
+        if name == "save_preference":
+            function = partial(function, session_id=session_id)
         result = _attempt(function, args, patient_id, approval_db)
         for delay in (0.1, 0.2):
             if result["ok"] or not result["error"]["retryable"]:

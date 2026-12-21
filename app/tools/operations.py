@@ -1,7 +1,7 @@
 import os
 from datetime import date as Date
 from html import escape
-from typing import Any
+from typing import Any, Literal
 
 from psycopg import Connection
 from psycopg.rows import dict_row
@@ -9,12 +9,31 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import clock
 from app.memory import rank
+from app.memory import preferences
 
 Result = dict[str, Any]
 
 
 class ToolInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class SavePreference(ToolInput):
+    key: Literal["preferred_doctor", "preferred_time_of_day", "preferred_weekday", "language"]
+    value: str = Field(min_length=1, pattern=r"^[^\x00]+$")
+
+
+def save_preference(db: Connection, args: SavePreference, patient_id: int,
+                    session_id: str) -> Result:
+    """Save an explicit doctor, time, weekday or language preference."""
+    from app.actions import audit
+
+    value = preferences.save(db, patient_id, args.key, args.value)
+    if value is None:
+        return error("INVALID_INPUT", "Unsupported preference value.")
+    data = {"key": args.key, "value": value}
+    audit(db, session_id, patient_id, "memory_saved", data)
+    return {"ok": True, "data": data}
 
 
 class SearchFAQ(ToolInput):

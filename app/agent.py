@@ -6,25 +6,27 @@ from typing import Any
 from pydantic import ValidationError
 
 from app import clock, escalation, llm, tools
+from app.memory.preferences import prompt_block
 
 MAX_STEPS = 8
-VERSION = os.getenv("PROMPT_VERSION", "v2")
-if VERSION not in ("v1", "v2"):
-    raise ValueError("PROMPT_VERSION must be v1 or v2")
+VERSION = os.getenv("PROMPT_VERSION", "v3")
+if VERSION not in ("v1", "v2", "v3"):
+    raise ValueError("PROMPT_VERSION must be v1, v2 or v3")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 history: dict[str, tuple[int, list[llm.Message]]] = {}
 
 
-def context(messages: list[llm.Message]) -> list[llm.Message]:
+def context(messages: list[llm.Message], patient_id: int) -> list[llm.Message]:
     """Trim history without sending orphaned tool responses."""
     recent = messages[-12:]
     while recent and recent[0]["role"] == "tool":
         recent.pop(0)
     now = clock.clinic_now().strftime("%A %Y-%m-%d %H:%M")
-    return [{"role": "system", "content": PROMPT.format(now=now)}, *recent]
+    system = PROMPT.format(now=now) + prompt_block(patient_id)
+    return [{"role": "system", "content": system}, *recent]
 
 
-def handle_call(call: llm.Message, patient_id: int, seen: set[str]) -> llm.Message:
+def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[str]) -> llm.Message:
     """Validate proposals without ever running a write tool."""
     name = call["function"]["name"]
     raw = call["function"]["arguments"]
@@ -44,14 +46,17 @@ def handle_call(call: llm.Message, patient_id: int, seen: set[str]) -> llm.Messa
         action = {"tool": name, "args": valid.model_dump(), "patient_id": patient_id}
         return {"stop_reason": "pending_approval", "pending_action": action,
                 "reply": "Approval required. No appointment has been changed."}
-    return tools.run_tool(name, raw, patient_id)
+    return tools.run_tool(name, raw, patient_id, session_id=session_id)
 
 
 def summarize(call: llm.Message, result: llm.Message) -> llm.Message:
     """Distinguish executed tools from proposed or blocked calls."""
     function = call["function"]
     outcome = result.get("stop_reason", "success" if result.get("ok") else "error")
-    return {"tool": function["name"], "args": function["arguments"],
+    arguments = function["arguments"]
+    if function["name"] == "save_preference" and not result.get("ok"):
+        arguments = "[redacted]"
+    return {"tool": function["name"], "args": arguments,
             "outcome": outcome, "error": result.get("error", {}).get("code")}
 
 
@@ -61,7 +66,7 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
     seen: set[str] = set()
     consecutive = 0
     for _ in range(MAX_STEPS):
-        response = llm.complete(context(messages), model, session_id)
+        response = llm.complete(context(messages, patient_id), model, session_id)
         calls = response["tool_calls"]
         trace.append({"usage": response["usage"], "latency_ms": response["latency_ms"],
                       "tool_calls": calls, "summary": []})
@@ -71,7 +76,7 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
             return {"stop_reason": "final", "reply": response["reply"]}
         messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
         for call in calls:
-            result = handle_call(call, patient_id, seen)
+            result = handle_call(call, patient_id, session_id, seen)
             trace[-1]["summary"].append(summarize(call, result))
             if "stop_reason" in result:
                 return result

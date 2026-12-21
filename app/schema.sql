@@ -13,6 +13,18 @@ CREATE TABLE IF NOT EXISTS patients (
     insurance text NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS patient_memory (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    key text NOT NULL CHECK (key IN (
+        'preferred_doctor', 'preferred_time_of_day', 'preferred_weekday', 'language'
+    )),
+    value text NOT NULL,
+    created_at timestamp NOT NULL,
+    expires_at timestamp NOT NULL,
+    UNIQUE (patient_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS doctors (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL,
