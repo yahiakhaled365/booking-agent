@@ -1,3 +1,3 @@
 # Insurance accepted
 
-We accept 2 health plans, Demo Plan A and Demo Plan B. Bring your membership card. Ask your insurer about coverage and copayments before the visit. Other plans require self-payment.
+We accept Demo Plan A and Demo Plan B. Bring your membership card. Coverage, copayments and referral requirements vary by specialty. Uncovered visits allow self-payment. Ask staff to verify unknown plans before booking.

@@ -10,6 +10,8 @@ from app.tools import operations as ops
 from app import mcp_client
 
 TOOLS = {
+    "check_coverage": (ops.Coverage, ops.check_coverage),
+    "get_my_profile": (ops.MyProfile, ops.get_my_profile),
     "search_faq": (ops.SearchFAQ, ops.search_faq),
     "check_availability": (ops.Availability, ops.check_availability),
     "book_slot": (ops.BookSlot, ops.book_slot),
@@ -33,9 +35,12 @@ def database_attempt(operation: Callable[[psycopg.Connection], ops.Result],
     try:
         if approval_db is not None:
             # A savepoint lets a timed-out attempt roll back without losing the action lock.
-            with approval_db.transaction():
+            with approval_db.transaction() as attempt:
                 approval_db.execute("SET LOCAL statement_timeout = '5s'")
-                return operation(approval_db)
+                result = operation(approval_db)
+                if not result["ok"]:
+                    raise psycopg.Rollback(attempt)
+            return result
         with connect() as db:
             db.execute("SET LOCAL statement_timeout = '5s'")
             return operation(db)
@@ -59,7 +64,8 @@ def with_retries(attempt: Callable[[], ops.Result]) -> ops.Result:
 
 
 def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
-             approval_db: psycopg.Connection | None = None, session_id: str = "direct") -> ops.Result:
+             approval_db: psycopg.Connection | None = None, session_id: str = "direct",
+             quote: tuple[int | None, bool | None] = (None, None)) -> ops.Result:
     """Validate public arguments and supply the trusted session ID separately."""
     try:
         if not isinstance(name, str) or name not in TOOLS:
@@ -76,8 +82,10 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
             return ops.error("APPROVAL_REQUIRED", "This action requires patient approval.")
         if name == "save_preference":
             function = partial(function, session_id=session_id)
-        if name == "check_availability":
-            return with_retries(lambda: mcp_client.availability(args.model_dump()))
+        if name == "book_slot":
+            function = partial(function, quote=quote)
+        if name in mcp_client.ROUTES:
+            return with_retries(lambda: mcp_client.request(name, args.model_dump()))
         operation = partial(function, args=args, patient_id=patient_id)
         return with_retries(lambda: database_attempt(operation, approval_db))
     except ValidationError:

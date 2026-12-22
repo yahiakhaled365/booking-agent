@@ -1,4 +1,5 @@
 import asyncio
+import sys
 import time
 from typing import Any
 
@@ -11,41 +12,51 @@ from pydantic import ValidationError
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.tools import database_attempt
+from app.tools import TOOLS, database_attempt
 from app.tools import operations as ops
 
-server = Server("clinic-availability")
+SERVICES = {
+    "mcp": (8001, "check_availability"),
+    "coverage": (8002, "check_coverage"),
+}
 
 
-@server.list_tools()
-async def list_tools() -> list[types.Tool]:
-    """Expose only the existing availability operation and its public schema."""
-    return [types.Tool(name="check_availability", description=ops.check_availability.__doc__,
-                       inputSchema=ops.Availability.model_json_schema())]
+def make_server(service: str) -> Server:
+    """Register only the selected public read operation."""
+    _, tool = SERVICES[service]
+    model, operation = TOOLS[tool]
+    server = Server("clinic-availability" if service == "mcp" else "clinic-coverage")
+
+    @server.list_tools()
+    async def list_tools() -> list[types.Tool]:
+        """Advertise the same schema used by the dispatcher."""
+        return [types.Tool(name=tool, description=operation.__doc__,
+                           inputSchema=model.model_json_schema())]
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name: str, arguments: dict[str, Any]) -> ops.Result:
+        """Validate locally and make one database attempt."""
+        if name != tool:
+            return ops.error("INVALID_INPUT", "Unknown tool.")
+        start = time.perf_counter()
+        try:
+            args = model.model_validate(arguments)
+            return await asyncio.to_thread(database_attempt, lambda db: operation(db, args))
+        except ValidationError:
+            return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")
+        finally:
+            print(f"{tool} {(time.perf_counter() - start) * 1000:.1f}ms", flush=True)
+
+    return server
 
 
-@server.call_tool(validate_input=False)
-async def call_tool(name: str, arguments: dict[str, Any]) -> ops.Result:
-    """Use Pydantic so validation errors retain the clinic's result format."""
-    if name != "check_availability":
-        return ops.error("INVALID_INPUT", "Unknown tool.")
-    start = time.perf_counter()
-    try:
-        args = ops.Availability.model_validate(arguments)
-        return await asyncio.to_thread(database_attempt, lambda db: ops.check_availability(db, args))
-    except ValidationError:
-        return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")
-    finally:
-        elapsed = (time.perf_counter() - start) * 1000
-        print(f"check_availability {elapsed:.1f}ms", flush=True)
-
-
-def make_manager() -> StreamableHTTPSessionManager:
-    """Permit only the internal Compose host for MCP requests."""
+def make_manager(service: str) -> StreamableHTTPSessionManager:
+    """Accept only this service's internal Compose hostname."""
+    port, _ = SERVICES[service]
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True,
-                                         allowed_hosts=["mcp:8001"])
-    return StreamableHTTPSessionManager(app=server, stateless=True, json_response=True,
-                                        security_settings=security)
+                                         allowed_hosts=[f"{service}:{port}"])
+    return StreamableHTTPSessionManager(app=make_server(service), stateless=True,
+                                        json_response=True, security_settings=security)
 
 
 def http_app(manager: StreamableHTTPSessionManager) -> ASGIApp:
@@ -64,8 +75,10 @@ def http_app(manager: StreamableHTTPSessionManager) -> ASGIApp:
 
 async def main() -> None:
     """Run the manager for the lifetime of the internal HTTP listener."""
-    manager = make_manager()
-    config = uvicorn.Config(http_app(manager), host="0.0.0.0", port=8001,
+    service = sys.argv[1] if len(sys.argv) > 1 else "mcp"
+    port, _ = SERVICES[service]
+    manager = make_manager(service)
+    config = uvicorn.Config(http_app(manager), host="0.0.0.0", port=port,
                             lifespan="off", access_log=False, log_level="warning")
     async with manager.run():
         await uvicorn.Server(config).serve()

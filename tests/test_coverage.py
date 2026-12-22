@@ -4,7 +4,7 @@ import pytest
 from psycopg import Connection
 
 from app import clock
-from app.coverage import BookingValidation, get_rule, has_valid_referral, validate_booking
+from app.coverage import BookingValidation, get_rule, has_valid_referral, resolve_rule, validate_booking
 from app.seed import initialize
 
 
@@ -127,3 +127,10 @@ def test_upgrade(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     assert clinic.execute("SELECT * FROM referrals ORDER BY patient_id").fetchall() == rows
     assert clinic.execute("SELECT * FROM patients ORDER BY id").fetchall() == patients
     assert clinic.execute("SELECT * FROM bookings ORDER BY id").fetchall() == bookings
+
+
+def test_cash_rule(clinic: Connection) -> None:
+    """A missing cash price invalidates an exclusion without affecting a covered plan."""
+    clinic.execute("DELETE FROM coverage_rules WHERE plan='Self-pay'")
+    assert resolve_rule(clinic, "Demo Plan B", "dermatology") is None
+    assert resolve_rule(clinic, "Demo Plan A", "dermatology") == (True, 2500, True)

@@ -2,9 +2,8 @@ import re
 from typing import Any
 
 from psycopg.rows import dict_row
-from psycopg.types.json import Json
 
-from app.actions import audit, propose
+from app.actions import audit, handoff, propose
 from app.db import connect
 
 FULL_SCORE = 100
@@ -59,7 +58,7 @@ def record_turn(session: str, patient: int, messages: list[dict[str, Any]],
     errors = sum(call["outcome"] == "error" for call in calls)
     stop = result["stop_reason"]
     score, reasons = confidence(stop, len(trace), errors)
-    reason = stop if stop in ZERO_SCORE_STOPS or stop == "consecutive_tool_errors" else None
+    reason = stop if stop in ZERO_SCORE_STOPS or stop in ("consecutive_tool_errors", "coverage_unknown") else None
     if not reason and score < LOW_CONFIDENCE:
         reason = "low_confidence"
     result.update(confidence=score / FULL_SCORE, confidence_reasons=reasons,
@@ -70,13 +69,11 @@ def record_turn(session: str, patient: int, messages: list[dict[str, Any]],
         action = result["pending_action"]
         if action:
             action["id"] = propose(db, session, action)
+            if action["tool"] == "book_slot":
+                action["estimated_cost_usd"] = action.pop("estimated_cost_cents") / 100
         if reason:
             context = {"messages": messages[-10:], "tool_calls": calls}
-            escalation_id, = db.execute(
-                "INSERT INTO escalations (session_id, patient_id, reason, context) "
-                "VALUES (%s,%s,%s,%s) RETURNING id", (session, patient, reason, Json(context)),
-            ).fetchone()
-            audit(db, session, patient, "escalated", {"id": escalation_id, "reason": reason})
+            handoff(db, session, patient, reason, context)
 
 
 def open_escalations() -> list[dict[str, Any]]:

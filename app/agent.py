@@ -9,9 +9,9 @@ from app import clock, escalation, llm, tools
 from app.memory.preferences import prompt_block
 
 MAX_STEPS = 8
-VERSION = os.getenv("PROMPT_VERSION", "v3")
-if VERSION not in ("v1", "v2", "v3"):
-    raise ValueError("PROMPT_VERSION must be v1, v2 or v3")
+VERSION = os.getenv("PROMPT_VERSION", "v4")
+if VERSION not in ("v1", "v2", "v3", "v4"):
+    raise ValueError("PROMPT_VERSION must be v1, v2, v3 or v4")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 history: dict[str, tuple[int, list[llm.Message]]] = {}
 
@@ -24,6 +24,27 @@ def context(messages: list[llm.Message], patient_id: int) -> list[llm.Message]:
     now = clock.clinic_now().strftime("%A %Y-%m-%d %H:%M")
     system = PROMPT.format(now=now) + prompt_block(patient_id)
     return [{"role": "system", "content": system}, *recent]
+
+
+def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Message:
+    """Validate an action and attach only application-generated financial fields."""
+    try:
+        valid = tools.TOOLS[name][0].model_validate(args)
+    except ValidationError:
+        return tools.ops.error("INVALID_INPUT", "Invalid action arguments.")
+    action = {"tool": name, "args": valid.model_dump(), "patient_id": patient_id}
+    reply = "Approval required. No appointment has been changed."
+    if name == "book_slot":
+        result = tools.with_retries(lambda: tools.database_attempt(
+            lambda db: tools.ops.booking_quote(db, patient_id, valid.slot_id)
+        ))
+        if not result["ok"]:
+            return result
+        action.update(result["data"])
+        cost = action["estimated_cost_cents"] / 100
+        referral = "required" if action["referral_required"] else "not required"
+        reply = f"Estimated cost: USD {cost:.2f}. Referral {referral}. {reply}"
+    return {"stop_reason": "pending_approval", "pending_action": action, "reply": reply}
 
 
 def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[str]) -> llm.Message:
@@ -39,13 +60,7 @@ def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[s
         return {"stop_reason": "loop_detected", "reply": "Stopped a repeated tool request."}
     seen.add(key)
     if name in ("book_slot", "cancel_booking"):
-        try:
-            valid = tools.TOOLS[name][0].model_validate(args)
-        except ValidationError:
-            return tools.ops.error("INVALID_INPUT", "Invalid action arguments.")
-        action = {"tool": name, "args": valid.model_dump(), "patient_id": patient_id}
-        return {"stop_reason": "pending_approval", "pending_action": action,
-                "reply": "Approval required. No appointment has been changed."}
+        return prepare_action(name, args, patient_id)
     return tools.run_tool(name, raw, patient_id, session_id=session_id)
 
 
@@ -82,6 +97,9 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
                 return result
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)[:1500]})
+            if (call["function"]["name"] == "book_slot"
+                    and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN"):
+                return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
             consecutive = 0 if result["ok"] else consecutive + 1
             if consecutive == 2:
                 return {"stop_reason": "consecutive_tool_errors",

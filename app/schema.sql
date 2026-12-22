@@ -91,6 +91,11 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     decided_at timestamptz
 );
 
+ALTER TABLE pending_actions
+    ADD COLUMN IF NOT EXISTS estimated_cost_cents integer CHECK (estimated_cost_cents >= 0),
+    ADD COLUMN IF NOT EXISTS referral_required boolean,
+    ADD COLUMN IF NOT EXISTS execution_succeeded boolean;
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ts timestamptz NOT NULL DEFAULT clock_timestamp(),

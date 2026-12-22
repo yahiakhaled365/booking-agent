@@ -6,7 +6,7 @@
       "recall@5": 0.5714285714285714
     },
     "threshold": 2.71,
-    "filtered_recall@3": 0.42857142857142855,
+    "filtered_recall@3": 0.5142857142857142,
     "misses": {
       "1": [
         "When could I drop by during the week?",
@@ -66,7 +66,7 @@
       {
         "query": "Is there Wi-Fi for visitors?",
         "expected": null,
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "location.md"
         ]
@@ -130,7 +130,7 @@
       {
         "query": "Can I settle my bill with a debit card?",
         "expected": "payment.md",
-        "top_score": 2.1421382715797304,
+        "top_score": 2.1521412182202515,
         "ids": [
           "first-visit.md",
           "insurance.md"
@@ -139,7 +139,7 @@
       {
         "query": "What paperwork do I need as a newcomer?",
         "expected": "first-visit.md",
-        "top_score": 2.6559845236409116,
+        "top_score": 2.66952915176933,
         "ids": [
           "telehealth.md"
         ]
@@ -171,7 +171,7 @@
       {
         "query": "Can someone with limited mobility avoid stairs?",
         "expected": "accessibility.md",
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "cancellation.md"
         ]
@@ -179,7 +179,7 @@
       {
         "query": "Where should someone go in a life threatening crisis?",
         "expected": "emergency.md",
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "cancellation.md"
         ]
@@ -199,7 +199,7 @@
       {
         "query": "Are you open on Saturdays?",
         "expected": "hours.md",
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "hours.md"
         ]
@@ -207,7 +207,7 @@
       {
         "query": "How late can I start an appointment on Thursday?",
         "expected": "hours.md",
-        "top_score": 4.335533207806649,
+        "top_score": 4.357201636983244,
         "ids": [
           "hours.md",
           "late.md",
@@ -218,7 +218,7 @@
       {
         "query": "Whats ur adress in Cairo?",
         "expected": "location.md",
-        "top_score": 2.027517317690209,
+        "top_score": 2.037650584648834,
         "ids": [
           "hours.md",
           "location.md"
@@ -227,7 +227,7 @@
       {
         "query": "Is there a cost to park downstairs?",
         "expected": "location.md",
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "location.md"
         ]
@@ -235,7 +235,7 @@
       {
         "query": "How much notice do you prefer if I cancel?",
         "expected": "cancellation.md",
-        "top_score": 6.593044622451993,
+        "top_score": 6.620521663035053,
         "ids": [
           "cancellation.md"
         ]
@@ -243,7 +243,7 @@
       {
         "query": "Is there a penalty for a last minute cancellation?",
         "expected": "cancellation.md",
-        "top_score": 3.8896881988650485,
+        "top_score": 3.9036542168366077,
         "ids": [
           "cancellation.md"
         ]
@@ -251,7 +251,7 @@
       {
         "query": "I'm gonna be 20 mins late, will I lose my turn?",
         "expected": "late.md",
-        "top_score": 2.8561843621063074,
+        "top_score": 2.869521624293669,
         "ids": [
           "late.md"
         ]
@@ -259,7 +259,7 @@
       {
         "query": "Do you take Demo B for insurence?",
         "expected": "insurance.md",
-        "top_score": 5.602064202683894,
+        "top_score": 5.317433590512345,
         "ids": [
           "insurance.md",
           "telehealth.md",
@@ -270,7 +270,7 @@
       {
         "query": "Would a plan from another insurer work?",
         "expected": "insurance.md",
-        "top_score": 6.69269625680962,
+        "top_score": 3.759954893275544,
         "ids": [
           "insurance.md"
         ]
@@ -278,7 +278,7 @@
       {
         "query": "Can I use Visa instead of bringing cash?",
         "expected": "payment.md",
-        "top_score": 5.936090736910237,
+        "top_score": 5.962384510783733,
         "ids": [
           "payment.md",
           "cancellation.md",
@@ -288,7 +288,7 @@
       {
         "query": "How early should I show up to register on my first trip?",
         "expected": "first-visit.md",
-        "top_score": 4.998322633686038,
+        "top_score": 5.021662842513921,
         "ids": [
           "first-visit.md",
           "location.md"
@@ -297,18 +297,18 @@
       {
         "query": "What do I bring along if I'm a new patient?",
         "expected": "first-visit.md",
-        "top_score": 4.284276543159461,
+        "top_score": 4.304282436440504,
         "ids": [
           "first-visit.md",
           "children.md",
-          "insurance.md",
-          "results.md"
+          "results.md",
+          "insurance.md"
         ]
       },
       {
         "query": "Is a video call OK for my very first appointment?",
         "expected": "telehealth.md",
-        "top_score": 2.6559845236409116,
+        "top_score": 2.66952915176933,
         "ids": [
           "telehealth.md",
           "first-visit.md",
@@ -320,7 +320,7 @@
       {
         "query": "How many days ahead do I request a refill?",
         "expected": "refills.md",
-        "top_score": 3.9839767854613672,
+        "top_score": 4.0042937276539945,
         "ids": [
           "telehealth.md",
           "privacy.md",
@@ -332,7 +332,7 @@
       {
         "query": "Can I pick up my lab results without identification?",
         "expected": "results.md",
-        "top_score": 2.703356423586945,
+        "top_score": 2.7168674461984454,
         "ids": [
           "results.md"
         ]
@@ -340,7 +340,7 @@
       {
         "query": "Does my 16 year old need me there as a parent?",
         "expected": "children.md",
-        "top_score": 2.7524488525867077,
+        "top_score": 2.765914932857551,
         "ids": [
           "children.md",
           "hours.md",
@@ -350,7 +350,7 @@
       {
         "query": "Is the building wheelchair friendly?",
         "expected": "accessibility.md",
-        "top_score": 2.803357277727029,
+        "top_score": 2.8167658815073904,
         "ids": [
           "accessibility.md"
         ]
@@ -358,7 +358,7 @@
       {
         "query": "Do you handle urgent cases overnight?",
         "expected": "emergency.md",
-        "top_score": 2.8561843621063074,
+        "top_score": 2.869521624293669,
         "ids": [
           "emergency.md"
         ]
@@ -366,7 +366,7 @@
       {
         "query": "How can I authorize my sister to get my records?",
         "expected": "privacy.md",
-        "top_score": 2.803357277727029,
+        "top_score": 2.8167658815073904,
         "ids": [
           "privacy.md"
         ]
@@ -374,7 +374,7 @@
       {
         "query": "Do you have a mask for someone who might spread germs?",
         "expected": "illness.md",
-        "top_score": 2.7524488525867077,
+        "top_score": 2.765914932857551,
         "ids": [
           "illness.md",
           "cancellation.md"
@@ -389,7 +389,7 @@
       "recall@5": 1.0
     },
     "threshold": 0.32,
-    "filtered_recall@3": 0.8571428571428571,
+    "filtered_recall@3": 0.8285714285714286,
     "misses": {
       "1": [
         "When could I drop by during the week?",
@@ -423,13 +423,13 @@
           "cancellation.md",
           "location.md",
           "emergency.md",
-          "illness.md"
+          "insurance.md"
         ]
       },
       {
         "query": "Do you offer student discounts?",
         "expected": null,
-        "top_score": 0.2699811023462475,
+        "top_score": 0.2892745223425188,
         "ids": [
           "insurance.md",
           "cancellation.md",
@@ -515,7 +515,7 @@
       {
         "query": "Which providers cover treatment here?",
         "expected": "insurance.md",
-        "top_score": 0.35893810865098574,
+        "top_score": 0.3009304404258728,
         "ids": [
           "insurance.md",
           "refills.md",
@@ -566,10 +566,10 @@
         "top_score": 0.3677446246147156,
         "ids": [
           "refills.md",
-          "insurance.md",
           "first-visit.md",
           "hours.md",
-          "emergency.md"
+          "emergency.md",
+          "insurance.md"
         ]
       },
       {
@@ -603,9 +603,9 @@
         "ids": [
           "accessibility.md",
           "telehealth.md",
-          "insurance.md",
           "emergency.md",
-          "children.md"
+          "children.md",
+          "late.md"
         ]
       },
       {
@@ -689,7 +689,7 @@
           "accessibility.md",
           "cancellation.md",
           "hours.md",
-          "emergency.md"
+          "insurance.md"
         ]
       },
       {
@@ -731,7 +731,7 @@
       {
         "query": "Do you take Demo B for insurence?",
         "expected": "insurance.md",
-        "top_score": 0.5829646165062375,
+        "top_score": 0.5819246172904968,
         "ids": [
           "insurance.md",
           "first-visit.md",
@@ -743,7 +743,7 @@
       {
         "query": "Would a plan from another insurer work?",
         "expected": "insurance.md",
-        "top_score": 0.5384929501112073,
+        "top_score": 0.49271480717405125,
         "ids": [
           "insurance.md",
           "cancellation.md",
@@ -821,7 +821,7 @@
           "privacy.md",
           "first-visit.md",
           "emergency.md",
-          "illness.md"
+          "insurance.md"
         ]
       },
       {
@@ -833,7 +833,7 @@
           "first-visit.md",
           "accessibility.md",
           "emergency.md",
-          "telehealth.md"
+          "insurance.md"
         ]
       },
       {
@@ -867,9 +867,9 @@
         "ids": [
           "privacy.md",
           "children.md",
+          "insurance.md",
           "first-visit.md",
-          "telehealth.md",
-          "insurance.md"
+          "telehealth.md"
         ]
       },
       {

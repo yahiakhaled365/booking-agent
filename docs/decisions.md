@@ -233,6 +233,12 @@ An immediate connection refusal uses only the backoff and processing time.
 | APPROVAL_REQUIRED | A write requires the trusted approval path. |
 | TIMEOUT | PostgreSQL cancelled a statement that took too long. |
 | DB_UNAVAILABLE | A database operation failed. |
+| COVERAGE_UNKNOWN | Plan, specialty rule or self-pay price could not be verified. Authoritative booking checks create a staff handoff. |
+| REFERRAL_REQUIRED | No current referral authorizes the requested specialty. |
+| COST_CHANGED | The estimate changed. A new proposal and approval are required. |
+| REAPPROVAL_REQUIRED | The stored quote is incomplete or referral requirements changed. Request a new proposal. |
+| EXPIRED | The ten-minute action window closed. |
+| ALREADY_DECIDED | A prior decision consumed the action, including failed execution. |
 | TOOL_UNAVAILABLE | The MCP service was unreachable, timed out or returned a protocol error. This is retryable. |
 
 ## 25. Store simulated coverage rules in PostgreSQL
@@ -258,3 +264,75 @@ referral history, including expired records.
 Validation accepts the caller's connection so approval and future rescheduling
 can recheck eligibility within the same transaction as the booking change.
 The booking operation remains responsible for slot availability.
+
+## 27. Separate plan lookup from availability and patient access
+
+Availability and coverage answer independent questions about schedules and
+plan rules. Each internal MCP listener advertises one read tool and accepts
+only its own Compose hostname. They share one application image, transport
+and lifecycle. The dispatcher owns the two retries. Each MCP attempt has
+one five-second deadline including session setup and teardown. Malformed
+responses count as service failures. Business denials are final for that call.
+
+Only the local profile tool can read the current patient's insurance and
+valid referral specialties for the model. It accepts no public arguments.
+The coverage service needs only a plan and specialty. Host filtering does
+not authenticate callers. Internal service authentication, separate database
+roles with least privilege and authenticated patient identity remain security
+work. The current API relies on the patient identifier supplied by its caller.
+
+## 28. Generate booking quotes in the application
+
+Prompt v4 asks for the profile and coverage before proposing an appointment.
+The application independently checks the session patient's stored plan and
+the slot doctor's specialty, even if the model skipped those tools. A shared
+rule lookup supplies the cash price for an explicit exclusion. Unknown
+coverage at proposal or execution creates a staff handoff immediately.
+Missing referrals can be explained in the conversation.
+
+Store integer cents and the referral requirement separately from tool
+arguments. Application code converts cents to USD for display so the model
+cannot choose a price. Older proposals without complete quotes require a
+new proposal. Cancellation needs no quote.
+
+## 29. Recheck the terms of approval on every execution attempt
+
+A referral can expire and a plan can change while a patient decides. Each
+attempt checks eligibility again on the approval connection before claiming
+the slot. Any price change, including a decrease, or a changed referral
+requirement needs renewed consent because the patient saw different terms.
+The slot update still determines whether a free future slot can be claimed.
+
+The transaction uses PostgreSQL read committed isolation. An administrator
+can change a rule, patient plan or referral between the eligibility reads
+and the write. We accept that narrow race for this demo. The action lock
+serializes decisions on one proposal and does not lock policy records.
+
+## 30. Store the human decision separately from execution
+
+The existing action lock protects ownership, expiry and a single decision.
+Approval consumes the action even on failure. An attempt runs inside a
+savepoint so a structured failure or exception rolls back partial business
+writes. The outer transaction records the decision, execution result and
+append-only audit together. A failed action cannot be retried by replaying
+approval. A fresh proposal is needed.
+
+For approved actions execution_succeeded is true on success and false on
+failure. A null value means no recorded execution outcome, including legacy
+approvals. Historical audit events remain intact.
+
+## 31. Keep the retrieval baseline when revising insurance guidance
+
+The insurance FAQ describes the simulated plans and directs unknown plans
+to staff. Tools provide dynamic prices and eligibility. With the same 35
+answerable and five unanswerable queries, raw recall at 1, 3 and 5 stayed
+unchanged from the original evaluation. No thresholds or labels changed.
+
+| Method | Filtered recall@3 before | After | Unanswerable queries accepted before / after |
+| --- | --- | --- | --- |
+| BM25 | 15/35 | 18/35 | 0/5 to 1/5 |
+| Vector | 30/35 | 29/35 | 0/5 to 0/5 |
+
+The vector score for "Which providers cover treatment here?" fell from
+0.3589 to 0.3009, below 0.32. BM25's score for the Wi-Fi question rose
+from 2.7034 to 2.7169, above 2.71, admitting an irrelevant location result.

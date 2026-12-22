@@ -17,13 +17,20 @@ def approved(name: str, args: dict[str, int], patient: int) -> dict[str, Any]:
     """Exercise writes through a separately committed proposal for each patient."""
     with connect() as db:
         action = {"tool": name, "args": args, "patient_id": patient}
+        if name == "book_slot":
+            quote = tools.ops.booking_quote(db, patient, args["slot_id"])
+            assert quote["ok"]
+            action.update(quote["data"])
         action_id = propose(db, "test", action)
     return decide(action_id, patient, True)
 
 
 def free_slot(db: Connection) -> int:
     """Find a free slot in the test clinic."""
-    return db.execute("SELECT min(id) FROM slots WHERE status = 'free'").fetchone()[0]
+    return db.execute(
+        "SELECT min(s.id) FROM slots s JOIN doctors d ON d.id = s.doctor_id "
+        "WHERE s.status = 'free' AND d.specialty = 'general practice'"
+    ).fetchone()[0]
 
 
 def test_concurrent_booking(clinic: Connection) -> None:
@@ -108,3 +115,16 @@ def test_local_time(clinic: Connection) -> None:
     past = approved("book_slot", {"slot_id": earlier}, 1)
     assert past["error"]["code"] == "INVALID_INPUT"
     assert approved("book_slot", {"slot_id": later}, 1)["ok"]
+
+
+def test_profile(clinic: Connection) -> None:
+    """Show only active specialty names belonging to the authenticated context."""
+    assert run_tool("get_my_profile", {}, 1)["data"] == {
+        "name": "Amal Noor", "insurance": "Demo Plan A", "valid_referrals": ["dermatology"],
+    }
+    for patient in (2, 13, 17):
+        assert run_tool("get_my_profile", {}, patient)["data"]["valid_referrals"] == []
+    assert run_tool("get_my_profile", {"patient_id": 1}, 2)["error"]["code"] == "INVALID_INPUT"
+    clinic.execute("UPDATE referrals SET issued_at='2026-12-21' WHERE patient_id=1")
+    clinic.commit()
+    assert run_tool("get_my_profile", {}, 1)["data"]["valid_referrals"] == []

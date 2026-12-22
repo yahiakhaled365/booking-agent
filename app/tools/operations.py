@@ -7,7 +7,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app import clock
+from app import clock, coverage
 from app.memory import rank
 from app.memory import preferences
 
@@ -77,6 +77,15 @@ class Availability(ToolInput):
         return value
 
 
+class Coverage(ToolInput):
+    plan: str
+    specialty: str
+
+
+class MyProfile(ToolInput):
+    """Profile lookup accepts no model-supplied identity."""
+
+
 class BookSlot(ToolInput):
     slot_id: int = Field(gt=0, le=2147483647)
 
@@ -94,6 +103,25 @@ def error(code: str, message: str, retryable: bool = False) -> Result:
     return {"ok": False, "error": {
         "code": code, "message": message, "retryable": retryable,
     }}
+
+
+def check_coverage(db: Connection, args: Coverage) -> Result:
+    """Check a plan and specialty for coverage, estimated cents and referral requirement."""
+    rule = coverage.resolve_rule(db, args.plan, args.specialty)
+    if rule is None:
+        return error("COVERAGE_UNKNOWN", "Coverage or pricing could not be verified.")
+    return {"ok": True, "data": {"covered": rule.covered,
+                                 "estimated_cost_cents": rule.patient_cost_cents,
+                                 "referral_required": rule.referral_required}}
+
+
+def get_my_profile(db: Connection, args: MyProfile, patient_id: int) -> Result:
+    """Get the current patient's name, insurance and valid referral specialties."""
+    row = db.execute("SELECT name, insurance FROM patients WHERE id = %s", (patient_id,)).fetchone()
+    if row is None:
+        return error("NOT_FOUND", "Patient not found.")
+    return {"ok": True, "data": {"name": row[0], "insurance": row[1],
+                                 "valid_referrals": coverage.valid_referrals(db, patient_id)}}
 
 
 def check_availability(db: Connection, args: Availability) -> Result:
@@ -120,17 +148,51 @@ def check_availability(db: Connection, args: Availability) -> Result:
         return {"ok": True, "data": cursor.execute(query, params).fetchall()}
 
 
-def book_slot(db: Connection, args: BookSlot, patient_id: int) -> Result:
+def booking_quote(db: Connection, patient_id: int, slot_id: int) -> Result:
+    """Build a quote using only the application's identity and database records."""
+    check = coverage.validate_booking(db, patient_id, slot_id)
+    if not check.ok:
+        messages = {
+            "NOT_FOUND": "Patient or slot not found.",
+            "REFERRAL_REQUIRED": "A valid referral is required for this specialty.",
+            "COVERAGE_UNKNOWN": "Coverage or pricing could not be verified. Staff review is needed.",
+        }
+        code = check.error_code or "COVERAGE_UNKNOWN"
+        return error(code, messages[code])
+    return {"ok": True, "data": {"estimated_cost_cents": check.estimated_cost_cents,
+                                 "referral_required": check.referral_required}}
+
+
+def book_slot(db: Connection, args: BookSlot, patient_id: int,
+              quote: tuple[int | None, bool | None]) -> Result:
     """Reserve a free future slot for the current patient."""
+    result = booking_quote(db, patient_id, args.slot_id)
+    if not result["ok"]:
+        return result
+    current = result["data"]
+    cents = current["estimated_cost_cents"]
+    required = current["referral_required"]
+    if None in quote or quote[1] != required:
+        return error("REAPPROVAL_REQUIRED", "Request a new quote and approve it before booking.")
+    if quote[0] != cents:
+        return error("COST_CHANGED", "The estimated cost changed. Please approve a new quote.")
+    result = reserve_slot(db, args.slot_id, patient_id)
+    if result["ok"]:
+        result["data"].update(estimated_cost_usd=cents / 100, referral_required=required)
+    return result
+
+
+def reserve_slot(db: Connection, slot_id: int, patient_id: int) -> Result:
+    """Claim one free future slot atomically within the approved transaction."""
     now = clock.clinic_now()
     updated = db.execute(
         "UPDATE slots SET status = 'booked' "
         "WHERE id = %s AND status = 'free' AND start_time > %s",
-        (args.slot_id, now),
+        (slot_id, now),
     )
     if not updated.rowcount:
         slot = db.execute(
-            "SELECT start_time FROM slots WHERE id = %s", (args.slot_id,)
+            "SELECT start_time FROM slots WHERE id = %s", (slot_id,)
         ).fetchone()
         if slot is None:
             return error("NOT_FOUND", "Slot not found.")
@@ -141,9 +203,9 @@ def book_slot(db: Connection, args: BookSlot, patient_id: int) -> Result:
     booking_id, = db.execute(
         "INSERT INTO bookings (patient_id, slot_id, status) "
         "VALUES (%s, %s, 'confirmed') RETURNING id",
-        (patient_id, args.slot_id),
+        (patient_id, slot_id),
     ).fetchone()
-    return {"ok": True, "data": {"booking_id": booking_id, "slot_id": args.slot_id}}
+    return {"ok": True, "data": {"booking_id": booking_id, "slot_id": slot_id}}
 
 
 def cancel_booking(db: Connection, args: CancelBooking, patient_id: int) -> Result:

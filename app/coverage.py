@@ -30,18 +30,33 @@ def get_rule(db: Connection, plan: str, specialty: str) -> CoverageRule | None:
     return CoverageRule(*row) if row else None
 
 
-def has_valid_referral(db: Connection, patient_id: int, specialty: str) -> bool:
-    """Check whether any matching referral is active at the current clinic time."""
+def resolve_rule(db: Connection, plan: str, specialty: str) -> CoverageRule | None:
+    """Price an explicit exclusion from the cash schedule, preserving unknowns."""
+    rule = get_rule(db, plan, specialty)
+    if rule is None or rule.covered or plan == "Self-pay":
+        return rule
+    cash = get_rule(db, "Self-pay", specialty)
+    return CoverageRule(False, cash.patient_cost_cents, False) if cash else None
+
+
+def valid_referrals(db: Connection, patient_id: int) -> list[str]:
+    """List distinct specialties authorized at one instant on the clinic clock."""
     now = clock.clinic_now()
-    return db.execute(
+    rows = db.execute(
         """
-        SELECT 1 FROM referrals
-        WHERE patient_id = %s AND specialty = %s AND status = 'valid'
+        SELECT DISTINCT specialty FROM referrals
+        WHERE patient_id = %s AND status = 'valid'
           AND issued_at <= %s AND expires_at > %s
-        LIMIT 1
+        ORDER BY specialty
         """,
-        (patient_id, specialty, now, now),
-    ).fetchone() is not None
+        (patient_id, now, now),
+    )
+    return [specialty for specialty, in rows]
+
+
+def has_valid_referral(db: Connection, patient_id: int, specialty: str) -> bool:
+    """Check the requested specialty against the same list used by the profile."""
+    return specialty in valid_referrals(db, patient_id)
 
 
 def validate_booking(db: Connection, patient_id: int, slot_id: int) -> BookingValidation:
@@ -59,9 +74,7 @@ def validate_booking(db: Connection, patient_id: int, slot_id: int) -> BookingVa
         return BookingValidation(False, "NOT_FOUND", None, None)
 
     plan, specialty = row
-    rule = get_rule(db, plan, specialty)
-    if rule and not rule.covered and plan != "Self-pay":
-        rule = get_rule(db, "Self-pay", specialty)
+    rule = resolve_rule(db, plan, specialty)
     if rule is None:
         return BookingValidation(False, "COVERAGE_UNKNOWN", None, None)
     if rule.referral_required and not has_valid_referral(db, patient_id, specialty):

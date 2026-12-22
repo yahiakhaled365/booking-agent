@@ -32,13 +32,28 @@ services:
       timeout: 3s
       retries: 12
 
+  coverage:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    command: ["python", "-m", "app.mcp_server", "coverage"]
+    environment: *clinic
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://coverage:8002/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   api:
     build: .
     image: ${COMPOSE_PROJECT_NAME}-api
     environment:
       <<: *clinic
       MCP_URL: ${MCP_URL:-http://mcp:8001/mcp}
-      PROMPT_VERSION: ${PROMPT_VERSION:-v3}
+      COVERAGE_MCP_URL: ${COVERAGE_MCP_URL:-http://coverage:8002/mcp}
+      PROMPT_VERSION: ${PROMPT_VERSION:-v4}
       FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_BASE_URL: ${LLM_BASE_URL}
@@ -55,6 +70,8 @@ services:
       PRICE_SMALL_OUT: ${PRICE_SMALL_OUT}
     depends_on:
       mcp:
+        condition: service_healthy
+      coverage:
         condition: service_healthy
     volumes:
       - ./data/faq:/app/data/faq:ro
