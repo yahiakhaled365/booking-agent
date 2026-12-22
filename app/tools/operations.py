@@ -94,6 +94,11 @@ class CancelBooking(ToolInput):
     booking_id: int = Field(gt=0, le=2147483647)
 
 
+class RescheduleBooking(ToolInput):
+    booking_id: int = Field(gt=0, le=2147483647)
+    new_slot_id: int = Field(gt=0, le=2147483647)
+
+
 class MyBookings(ToolInput):
     """Listing the session patient's bookings takes no arguments."""
 
@@ -163,27 +168,34 @@ def booking_quote(db: Connection, patient_id: int, slot_id: int) -> Result:
                                  "referral_required": check.referral_required}}
 
 
-def book_slot(db: Connection, args: BookSlot, patient_id: int,
-              quote: tuple[int | None, bool | None]) -> Result:
-    """Reserve a free future slot for the current patient."""
-    result = booking_quote(db, patient_id, args.slot_id)
-    if not result["ok"]:
-        return result
-    current = result["data"]
+def check_quote(current: Result, quote: tuple[int | None, bool | None]) -> Result:
+    """Compare the current terms with the approved quote before any mutation."""
     cents = current["estimated_cost_cents"]
     required = current["referral_required"]
     if None in quote or quote[1] != required:
         return error("REAPPROVAL_REQUIRED", "Request a new quote and approve it before booking.")
     if quote[0] != cents:
         return error("COST_CHANGED", "The estimated cost changed. Please approve a new quote.")
+    return {"ok": True, "data": {"estimated_cost_usd": cents / 100, "referral_required": required}}
+
+
+def book_slot(db: Connection, args: BookSlot, patient_id: int,
+              quote: tuple[int | None, bool | None]) -> Result:
+    """Reserve a free future slot for the current patient."""
+    result = booking_quote(db, patient_id, args.slot_id)
+    if not result["ok"]:
+        return result
+    terms = check_quote(result["data"], quote)
+    if not terms["ok"]:
+        return terms
     result = reserve_slot(db, args.slot_id, patient_id)
     if result["ok"]:
-        result["data"].update(estimated_cost_usd=cents / 100, referral_required=required)
+        result["data"].update(terms["data"])
     return result
 
 
-def reserve_slot(db: Connection, slot_id: int, patient_id: int) -> Result:
-    """Claim one free future slot atomically within the approved transaction."""
+def claim_slot(db: Connection, slot_id: int) -> Result:
+    """Conditionally claim a future slot for a booking or a move."""
     now = clock.clinic_now()
     updated = db.execute(
         "UPDATE slots SET status = 'booked' "
@@ -200,12 +212,32 @@ def reserve_slot(db: Connection, slot_id: int, patient_id: int) -> Result:
             return error("INVALID_INPUT", "This slot has already started.")
         return error("SLOT_TAKEN", "This slot is already booked.")
 
+    return {"ok": True}
+
+
+def insert_booking(db: Connection, slot_id: int, patient_id: int) -> Result:
+    """Confirm a previously claimed slot in the same transaction."""
     booking_id, = db.execute(
         "INSERT INTO bookings (patient_id, slot_id, status) "
         "VALUES (%s, %s, 'confirmed') RETURNING id",
         (patient_id, slot_id),
     ).fetchone()
     return {"ok": True, "data": {"booking_id": booking_id, "slot_id": slot_id}}
+
+
+def reserve_slot(db: Connection, slot_id: int, patient_id: int) -> Result:
+    """Claim one free future slot atomically within the approved transaction."""
+    claim = claim_slot(db, slot_id)
+    if not claim["ok"]:
+        return claim
+    return insert_booking(db, slot_id, patient_id)
+
+
+def release_booking(db: Connection, booking_id: int, slot_id: int) -> Result:
+    """Cancel the locked booking and release its slot together."""
+    db.execute("UPDATE bookings SET status = 'cancelled' WHERE id = %s", (booking_id,))
+    db.execute("UPDATE slots SET status = 'free' WHERE id = %s", (slot_id,))
+    return {"ok": True, "data": {"booking_id": booking_id, "status": "cancelled"}}
 
 
 def cancel_booking(db: Connection, args: CancelBooking, patient_id: int) -> Result:
@@ -221,13 +253,11 @@ def cancel_booking(db: Connection, args: CancelBooking, patient_id: int) -> Resu
         return error("NOT_OWNER", "This booking belongs to another patient.")
     if status != "confirmed":
         return error("NOT_FOUND", "The booking is already cancelled.")
-    db.execute("UPDATE bookings SET status = 'cancelled' WHERE id = %s", (args.booking_id,))
-    db.execute("UPDATE slots SET status = 'free' WHERE id = %s", (slot_id,))
-    return {"ok": True, "data": {"booking_id": args.booking_id, "status": "cancelled"}}
+    return release_booking(db, args.booking_id, slot_id)
 
 
 def get_my_bookings(db: Connection, args: MyBookings, patient_id: int) -> Result:
-    """List the current patient's confirmed bookings and IDs for cancellation."""
+    """List the current patient's confirmed bookings and IDs for cancellation or rescheduling."""
     with db.cursor(row_factory=dict_row) as cursor:
         cursor.execute("""
             SELECT b.id AS booking_id, s.id AS slot_id, d.name AS doctor_name,
@@ -238,3 +268,81 @@ def get_my_bookings(db: Connection, args: MyBookings, patient_id: int) -> Result
             ORDER BY s.start_time, b.id
         """, (patient_id,))
         return {"ok": True, "data": cursor.fetchall()}
+
+
+def move_slots(db: Connection, old_id: int, new_id: int, lock: bool) -> Result:
+    """Read both appointments in stable lock order before checking clinic time."""
+    query = """
+        SELECT s.id AS slot_id, s.status, s.start_time, d.name AS doctor_name, d.specialty
+        FROM slots s JOIN doctors d ON d.id = s.doctor_id
+        WHERE s.id IN (%s, %s) ORDER BY s.id
+    """
+    if lock:
+        query += " FOR UPDATE OF s"
+    with db.cursor(row_factory=dict_row) as cursor:
+        rows = cursor.execute(query, (old_id, new_id))
+        slots = {row["slot_id"]: row for row in rows}
+    if old_id not in slots or new_id not in slots:
+        return error("NOT_FOUND", "Appointment slot not found.")
+    old, new = slots[old_id], slots[new_id]
+    now = clock.clinic_now()
+    if old["start_time"] <= now or new["start_time"] <= now:
+        return error("INVALID_INPUT", "Both appointments must be in the future.")
+    if old["specialty"] != new["specialty"] or old["status"] != "booked":
+        return error("INVALID_INPUT", "Choose a slot in the original appointment's specialty.")
+    if new["status"] != "free":
+        return error("SLOT_TAKEN", "The replacement slot is already booked.")
+    for slot in (old, new):
+        del slot["status"]
+        slot["start_time"] = slot["start_time"].strftime("%Y-%m-%d %H:%M")
+    return {"ok": True, "data": {"original": old, "replacement": new}}
+
+
+def move_quote(db: Connection, patient_id: int, args: RescheduleBooking,
+               lock: bool = False) -> Result:
+    """Check the owner's confirmed booking and quote the replacement from current records."""
+    query = "SELECT patient_id, slot_id, status FROM bookings WHERE id = %s"
+    if lock:
+        query += " FOR UPDATE"
+    booking = db.execute(query, (args.booking_id,)).fetchone()
+    if not booking or booking[0] != patient_id or booking[2] != "confirmed":
+        return error("NOT_FOUND", "Confirmed appointment not found.")
+    old_id = booking[1]
+    if old_id == args.new_slot_id:
+        return error("INVALID_INPUT", "Choose a different appointment slot.")
+    slots = move_slots(db, old_id, args.new_slot_id, lock)
+    if not slots["ok"]:
+        return slots
+    result = booking_quote(db, patient_id, args.new_slot_id)
+    if result["ok"]:
+        result["data"].update(slots["data"])
+    return result
+
+
+def reschedule_booking(db: Connection, args: RescheduleBooking, patient_id: int,
+                       quote: tuple[int | None, bool | None], session_id: str, action_id: int) -> Result:
+    """Move a confirmed booking to a different same-specialty slot under one approval."""
+    from app.actions import audit
+
+    result = move_quote(db, patient_id, args, lock=True)
+    if not result["ok"]:
+        return result
+    current = result["data"]
+    terms = check_quote(current, quote)
+    if not terms["ok"]:
+        return terms
+    claim = claim_slot(db, args.new_slot_id)
+    if not claim["ok"]:
+        return claim
+    old_id = current["original"]["slot_id"]
+    released = release_booking(db, args.booking_id, old_id)
+    if not released["ok"]:
+        return released
+    created = insert_booking(db, args.new_slot_id, patient_id)
+    if not created["ok"]:
+        return created
+    ids = {"original_booking_id": args.booking_id, "replacement_booking_id": created["data"]["booking_id"],
+           "original_slot_id": old_id, "replacement_slot_id": args.new_slot_id}
+    audit(db, session_id, patient_id, "rescheduled", {"action_id": action_id, **ids})
+    return {"ok": True, "data": {**ids, **terms["data"], "original": current["original"],
+                                 "replacement": current["replacement"]}}

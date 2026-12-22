@@ -336,3 +336,60 @@ unchanged from the original evaluation. No thresholds or labels changed.
 The vector score for "Which providers cover treatment here?" fell from
 0.3589 to 0.3009, below 0.32. BM25's score for the Wi-Fi question rose
 from 2.7034 to 2.7169, above 2.71, admitting an irrelevant location result.
+
+## 32. Approve a move as one action
+
+A patient agrees to exchange one confirmed appointment for another. Separate
+cancellation and booking approvals could lose the original visit without
+securing a replacement. Prompt v5 requires reschedule_booking for a move.
+Version 6 is reserved for waitlists. Existing clinics replace the original
+pending_actions tool check in the initialization transaction. The new named
+constraint permits the three write tools and leaves existing decisions intact.
+
+Only booking_id and new_slot_id come from the model. The proposal shows
+both doctors, specialties, start times and the replacement estimate and
+referral requirement. The proposed audit entry preserves these details.
+The existing quote columns store cents and the referral flag separately.
+Approval uses the stored IDs and reads current appointment details again.
+The clinic has no administrative tool to edit slot times or doctor assignments.
+Direct administrative changes to those details are not versioned or compared
+against the displayed proposal. The policy race described in decision 29
+also applies to moves.
+
+## 33. Validate a move before proposing and again after locking
+
+A missing, cancelled or other patient's booking returns the same NOT_FOUND
+response to avoid disclosing another patient's appointment. Both starts
+must be strictly later than the clinic clock. An identical slot, a started
+visit or a different specialty returns INVALID_INPUT. A different doctor
+in the same specialty is allowed. Cancellation keeps its earlier time rules.
+
+An occupied replacement returns SLOT_TAKEN. A proposal does not hold a slot.
+The shared booking check resolves coverage and active referrals for the
+replacement. REFERRAL_REQUIRED blocks the move and COVERAGE_UNKNOWN creates
+a staff handoff. A changed cost returns COST_CHANGED. A missing quote or a
+changed referral requirement on an eligible visit returns REAPPROVAL_REQUIRED.
+A failed execution consumes the decision, so a retry by the patient needs
+a new proposal.
+
+## 34. Serialize moves and roll back partial changes
+
+The approval transaction holds the action lock. Each execution attempt locks
+the original booking first, matching cancellation, then both slot rows by
+ascending ID. Moves sharing a booking serialize before reading slot state.
+Ordering the slot locks avoids acquiring overlapping pairs in opposite
+orders. Ordinary booking claims only its destination slot. The conditional
+update and unique index on confirmed bookings still guard against competing
+claims.
+
+After revalidation the attempt claims the replacement, cancels the old
+booking, releases its slot and inserts a confirmed booking. The rescheduled
+event contains the action ID and both booking and slot IDs. All these writes
+share one savepoint. A refusal or exception rolls them back together. The
+outer transaction retains the human decision, execution outcome and tool
+audit. As with other approvals, a failure of the outer transaction itself
+cannot persist a decision.
+
+Phase 8B can create a waitlist offer immediately after release_booking
+frees a slot, using that same connection and savepoint for both cancellation
+and rescheduling. Any later failure of the move must roll back the offer too.

@@ -9,7 +9,11 @@ from app.db import connect
 from app.tools import operations as ops
 from app import mcp_client
 
+QUOTED_ACTIONS = ("book_slot", "reschedule_booking")
+WRITE_ACTIONS = (*QUOTED_ACTIONS, "cancel_booking")
+
 TOOLS = {
+    "reschedule_booking": (ops.RescheduleBooking, ops.reschedule_booking),
     "check_coverage": (ops.Coverage, ops.check_coverage),
     "get_my_profile": (ops.MyProfile, ops.get_my_profile),
     "search_faq": (ops.SearchFAQ, ops.search_faq),
@@ -65,7 +69,8 @@ def with_retries(attempt: Callable[[], ops.Result]) -> ops.Result:
 
 def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
              approval_db: psycopg.Connection | None = None, session_id: str = "direct",
-             quote: tuple[int | None, bool | None] = (None, None)) -> ops.Result:
+             quote: tuple[int | None, bool | None] = (None, None),
+             action_id: int | None = None) -> ops.Result:
     """Validate public arguments and supply the trusted session ID separately."""
     try:
         if not isinstance(name, str) or name not in TOOLS:
@@ -78,11 +83,15 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
         else:
             args = model.model_validate(raw_args)
 
-        if name in ("book_slot", "cancel_booking") and approval_db is None:
+        if name in WRITE_ACTIONS and approval_db is None:
             return ops.error("APPROVAL_REQUIRED", "This action requires patient approval.")
+        if name == "reschedule_booking":
+            if action_id is None:
+                return ops.error("APPROVAL_REQUIRED", "A move requires an approved action.")
+            function = partial(function, session_id=session_id, action_id=action_id)
         if name == "save_preference":
             function = partial(function, session_id=session_id)
-        if name == "book_slot":
+        if name in QUOTED_ACTIONS:
             function = partial(function, quote=quote)
         if name in mcp_client.ROUTES:
             return with_retries(lambda: mcp_client.request(name, args.model_dump()))

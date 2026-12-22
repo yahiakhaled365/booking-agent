@@ -1,5 +1,6 @@
 import json
 import os
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,9 @@ from app import clock, escalation, llm, tools
 from app.memory.preferences import prompt_block
 
 MAX_STEPS = 8
-VERSION = os.getenv("PROMPT_VERSION", "v4")
-if VERSION not in ("v1", "v2", "v3", "v4"):
-    raise ValueError("PROMPT_VERSION must be v1, v2, v3 or v4")
+VERSION = os.getenv("PROMPT_VERSION", "v5")
+if VERSION not in ("v1", "v2", "v3", "v4", "v5"):
+    raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4 or v5")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 history: dict[str, tuple[int, list[llm.Message]]] = {}
 
@@ -34,16 +35,22 @@ def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Mess
         return tools.ops.error("INVALID_INPUT", "Invalid action arguments.")
     action = {"tool": name, "args": valid.model_dump(), "patient_id": patient_id}
     reply = "Approval required. No appointment has been changed."
-    if name == "book_slot":
-        result = tools.with_retries(lambda: tools.database_attempt(
-            lambda db: tools.ops.booking_quote(db, patient_id, valid.slot_id)
-        ))
+    if name in tools.QUOTED_ACTIONS:
+        if name == "reschedule_booking":
+            lookup = partial(tools.ops.move_quote, patient_id=patient_id, args=valid)
+        else:
+            lookup = partial(tools.ops.booking_quote, patient_id=patient_id, slot_id=valid.slot_id)
+        result = tools.with_retries(lambda: tools.database_attempt(lookup))
         if not result["ok"]:
             return result
         action.update(result["data"])
         cost = action["estimated_cost_cents"] / 100
         referral = "required" if action["referral_required"] else "not required"
         reply = f"Estimated cost: USD {cost:.2f}. Referral {referral}. {reply}"
+        if name == "reschedule_booking":
+            old, new = action["original"], action["replacement"]
+            reply = (f"Move {old['specialty']} from {old['doctor_name']} at {old['start_time']} "
+                     f"to {new['doctor_name']} at {new['start_time']}. {reply}")
     return {"stop_reason": "pending_approval", "pending_action": action, "reply": reply}
 
 
@@ -59,7 +66,7 @@ def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[s
     if key in seen:
         return {"stop_reason": "loop_detected", "reply": "Stopped a repeated tool request."}
     seen.add(key)
-    if name in ("book_slot", "cancel_booking"):
+    if name in tools.WRITE_ACTIONS:
         return prepare_action(name, args, patient_id)
     return tools.run_tool(name, raw, patient_id, session_id=session_id)
 
@@ -97,7 +104,7 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
                 return result
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)[:1500]})
-            if (call["function"]["name"] == "book_slot"
+            if (call["function"]["name"] in tools.QUOTED_ACTIONS
                     and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN"):
                 return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
             consecutive = 0 if result["ok"] else consecutive + 1

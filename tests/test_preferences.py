@@ -61,7 +61,7 @@ def test_no_medical_or_free_text(clinic: Connection, key: str, value: str) -> No
 def test_rejected_arguments(clinic: Connection) -> None:
     """Check unsupported keys, unknown names and attempts to switch patients."""
     schemas = tool_schemas()
-    assert len(schemas) == 8
+    assert len(schemas) == 9
     schema = next(item["parameters"] for item in schemas if item["name"] == "save_preference")
     assert set(schema["properties"]) == {"key", "value"}
     assert schema["additionalProperties"] is False

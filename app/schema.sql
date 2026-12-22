@@ -83,13 +83,28 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     session_id text NOT NULL,
     patient_id integer NOT NULL REFERENCES patients(id),
-    tool text NOT NULL CHECK (tool IN ('book_slot', 'cancel_booking')),
+    tool text NOT NULL CONSTRAINT pending_actions_allowed_tool
+        CHECK (tool IN ('book_slot', 'cancel_booking', 'reschedule_booking')),
     args json NOT NULL,
     status text NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     decided_at timestamptz
 );
+
+-- Existing clinics have PostgreSQL's original automatically named check.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'pending_actions'::regclass
+                 AND conname = 'pending_actions_tool_check') THEN
+        ALTER TABLE pending_actions
+            DROP CONSTRAINT pending_actions_tool_check,
+            ADD CONSTRAINT pending_actions_allowed_tool
+                CHECK (tool IN ('book_slot', 'cancel_booking', 'reschedule_booking'));
+    END IF;
+END;
+$$;
 
 ALTER TABLE pending_actions
     ADD COLUMN IF NOT EXISTS estimated_cost_cents integer CHECK (estimated_cost_cents >= 0),

@@ -41,7 +41,8 @@ def handoff(db: Connection, session: str, patient: int, reason: str, context: di
 def execute_approved(db: Connection, action_id: int, session: str, owner: int, tool: str,
                      args: dict[str, Any], quote: tuple[int | None, bool | None]) -> dict[str, Any]:
     """Record execution separately from the irrevocable human decision."""
-    result = tools.run_tool(tool, args, owner, approval_db=db, quote=quote)
+    result = tools.run_tool(tool, args, owner, approval_db=db, quote=quote,
+                            session_id=session, action_id=action_id)
     db.execute("UPDATE pending_actions SET execution_succeeded = %s WHERE id = %s",
                (result["ok"], action_id))
     detail = {"id": action_id, "tool": tool, "result": result}

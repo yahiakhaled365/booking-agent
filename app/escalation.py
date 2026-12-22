@@ -3,6 +3,7 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
+from app.tools import QUOTED_ACTIONS
 from app.actions import audit, handoff, propose
 from app.db import connect
 
@@ -69,7 +70,7 @@ def record_turn(session: str, patient: int, messages: list[dict[str, Any]],
         action = result["pending_action"]
         if action:
             action["id"] = propose(db, session, action)
-            if action["tool"] == "book_slot":
+            if action["tool"] in QUOTED_ACTIONS:
                 action["estimated_cost_usd"] = action.pop("estimated_cost_cents") / 100
         if reason:
             context = {"messages": messages[-10:], "tool_calls": calls}

@@ -76,8 +76,11 @@ def test_reject(clinic: Connection, proposal: int) -> None:
 
 def test_bypass(clinic: Connection) -> None:
     """Neither direct dispatch nor model-supplied fields can authorize a write."""
-    for name, field in (("book_slot", "slot_id"), ("cancel_booking", "booking_id")):
-        args = {field: 1}
+    for name, args in (
+        ("book_slot", {"slot_id": 1}),
+        ("cancel_booking", {"booking_id": 1}),
+        ("reschedule_booking", {"booking_id": 1, "new_slot_id": 2}),
+    ):
         assert tools.run_tool(name, args, 1)["error"]["code"] == "APPROVAL_REQUIRED"
         for extra in ({"approved": True}, {"patient_id": 1}, {"approval_db": True},
                       {"estimated_cost_cents": 0}, {"referral_required": False}, {"quote": [0, False]}):
