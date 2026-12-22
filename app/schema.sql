@@ -13,6 +13,24 @@ CREATE TABLE IF NOT EXISTS patients (
     insurance text NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS coverage_rules (
+    plan text NOT NULL,
+    specialty text NOT NULL,
+    covered boolean NOT NULL,
+    patient_cost_cents integer NOT NULL CHECK (patient_cost_cents >= 0),
+    referral_required boolean NOT NULL,
+    PRIMARY KEY (plan, specialty)
+);
+
+CREATE TABLE IF NOT EXISTS referrals (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    specialty text NOT NULL,
+    status text NOT NULL CHECK (status IN ('valid', 'expired')),
+    issued_at timestamp NOT NULL,
+    expires_at timestamp NOT NULL CHECK (expires_at > issued_at)
+);
+
 CREATE TABLE IF NOT EXISTS patient_memory (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     patient_id integer NOT NULL REFERENCES patients(id),

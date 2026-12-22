@@ -234,3 +234,27 @@ An immediate connection refusal uses only the backoff and processing time.
 | TIMEOUT | PostgreSQL cancelled a statement that took too long. |
 | DB_UNAVAILABLE | A database operation failed. |
 | TOOL_UNAVAILABLE | The MCP service was unreachable, timed out or returned a protocol error. This is retryable. |
+
+## 25. Store simulated coverage rules in PostgreSQL
+
+All insurance policies and USD prices are simulated. PostgreSQL keeps one
+rule per plan and specialty alongside the patient and doctor records.
+Integer cents represent these prices exactly without floating-point rounding.
+Deterministic queries use the trusted patient ID and the slot's doctor so
+model output cannot set a patient's plan, specialty or price.
+
+An explicit exclusion allows the patient to pay the full Self-pay price
+because insurance coverage and access to care are separate decisions.
+Blank or unknown insurance, missing rules and missing cash prices return
+`COVERAGE_UNKNOWN` so the clinic never quotes an assumed price.
+
+## 26. Check referrals inside the caller's transaction
+
+A referral authorizes visits for one patient and specialty from issuance
+up to, but excluding, expiration. It must also have valid status. The demo
+has no visit limit, so booking does not consume a referral. Startup preserves
+referral history, including expired records.
+
+Validation accepts the caller's connection so approval and future rescheduling
+can recheck eligibility within the same transaction as the booking change.
+The booking operation remains responsible for slot availability.

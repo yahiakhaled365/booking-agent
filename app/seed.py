@@ -56,9 +56,8 @@ def seed_slots(db: Connection, patient_ids: list[int]) -> None:
                 )
 
 
-def initialize(db: Connection) -> None:
-    """Create the schema and seed only an empty clinic."""
-    db.execute(Path(__file__).with_name("schema.sql").read_text())
+def seed_clinic(db: Connection) -> None:
+    """Seed patients and schedules only for an empty clinic."""
     if db.execute("SELECT 1 FROM patients UNION ALL SELECT 1 FROM doctors LIMIT 1").fetchone():
         return
 
@@ -71,6 +70,54 @@ def initialize(db: Connection) -> None:
         ).fetchone()
         patient_ids.append(patient_id)
     seed_slots(db, patient_ids)
+
+
+def seed_referrals(db: Connection) -> None:
+    """Add demo referrals only where the patient has no history for that specialty."""
+    # Serialize startup checks without restricting future referrals.
+    db.execute("LOCK TABLE referrals IN SHARE ROW EXCLUSIVE MODE")
+    patients = db.execute(
+        "SELECT id FROM patients WHERE insurance = 'Demo Plan A' ORDER BY id LIMIT 8"
+    ).fetchall()
+    now = clock.clinic_now()
+    for index, (patient_id,) in enumerate(patients):
+        specialty = "dermatology" if index < 3 or index == 6 else "cardiology"
+        if index < 6:
+            status, issued, expires = "valid", now - timedelta(days=7), now + timedelta(days=30)
+        else:
+            status, issued, expires = "expired", now - timedelta(days=60), now - timedelta(days=1)
+        db.execute(
+            """
+            INSERT INTO referrals (patient_id, specialty, status, issued_at, expires_at)
+            SELECT %s, %s, %s, %s, %s
+            WHERE NOT EXISTS (
+                SELECT 1 FROM referrals WHERE patient_id = %s AND specialty = %s
+            )
+            """,
+            (patient_id, specialty, status, issued, expires, patient_id, specialty),
+        )
+
+
+def initialize(db: Connection) -> None:
+    """Install missing tables and demo policies even in a populated clinic."""
+    db.execute(Path(__file__).with_name("schema.sql").read_text())
+    seed_clinic(db)
+    db.execute("""
+        INSERT INTO coverage_rules
+            (plan, specialty, covered, patient_cost_cents, referral_required)
+        VALUES
+            ('Demo Plan A', 'general practice', true, 1000, false),
+            ('Demo Plan A', 'dermatology', true, 2500, true),
+            ('Demo Plan A', 'cardiology', true, 3500, true),
+            ('Demo Plan B', 'general practice', true, 1500, false),
+            ('Demo Plan B', 'dermatology', false, 10000, false),
+            ('Demo Plan B', 'cardiology', true, 4500, false),
+            ('Self-pay', 'general practice', false, 6000, false),
+            ('Self-pay', 'dermatology', false, 10000, false),
+            ('Self-pay', 'cardiology', false, 15000, false)
+        ON CONFLICT (plan, specialty) DO NOTHING
+    """)
+    seed_referrals(db)
 
 
 def top_up_slots(db: Connection) -> None:
