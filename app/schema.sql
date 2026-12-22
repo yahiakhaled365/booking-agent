@@ -140,3 +140,22 @@ CREATE TABLE IF NOT EXISTS escalations (
     context json NOT NULL,
     status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed'))
 );
+
+CREATE TABLE IF NOT EXISTS waitlist (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    doctor_id integer NOT NULL REFERENCES doctors(id),
+    date date NOT NULL,
+    status text NOT NULL CHECK (status IN ('waiting', 'offered', 'fulfilled', 'removed')),
+    offered_slot_id integer REFERENCES slots(id),
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CHECK ((status = 'offered') = (offered_slot_id IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_waitlist_entry
+    ON waitlist (patient_id, doctor_id, date) WHERE status IN ('waiting', 'offered');
+CREATE UNIQUE INDEX IF NOT EXISTS one_offer_per_slot
+    ON waitlist (offered_slot_id) WHERE status = 'offered';
+CREATE INDEX IF NOT EXISTS waitlist_queue
+    ON waitlist (doctor_id, date, created_at, id) WHERE status = 'waiting';

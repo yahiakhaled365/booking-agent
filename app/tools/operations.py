@@ -7,7 +7,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app import clock, coverage
+from app import clock, coverage, waitlist
 from app.memory import rank
 from app.memory import preferences
 
@@ -75,6 +75,58 @@ class Availability(ToolInput):
         if value is not None:
             Date.fromisoformat(value)
         return value
+
+
+class JoinWaitlist(ToolInput):
+    doctor_name: str = Field(pattern=r"\S")
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @field_validator("date")
+    @classmethod
+    def valid_date(cls, value: str) -> str:
+        """Reject impossible calendar dates before database access."""
+        Date.fromisoformat(value)
+        return value
+
+
+class MyWaitlist(ToolInput):
+    """Waitlist lookup accepts no model-supplied identity."""
+
+
+class LeaveWaitlist(ToolInput):
+    entry_id: int = Field(gt=0, le=2147483647)
+
+
+def join_waitlist(db: Connection, args: JoinWaitlist, patient_id: int, session_id: str) -> Result:
+    """Join a full doctor's day only on explicit request. No appointment is reserved."""
+    doctors = db.execute(
+        "SELECT id FROM doctors WHERE lower(name)=lower(%s) ORDER BY id FOR NO KEY UPDATE",
+        (args.doctor_name.strip(),),
+    ).fetchall()
+    if len(doctors) != 1:
+        return error("NOT_FOUND", "A unique matching doctor could not be found.")
+    doctor = doctors[0][0]
+    now = clock.clinic_now()
+    day = Date.fromisoformat(args.date)
+    problem = waitlist.schedule_error(db, doctor, day, now)
+    if problem:
+        return error("INVALID_INPUT", problem)
+    entry = waitlist.join(db, doctor, day, patient_id, session_id, now)
+    if entry is None:
+        return error("INVALID_INPUT", "You already have an active entry for this doctor and date.")
+    return {"ok": True, "data": {"entry_id": entry, "status": "waiting"}}
+
+
+def get_my_waitlist(db: Connection, args: MyWaitlist, patient_id: int) -> Result:
+    """List my active waitlist entries and available offers. Booking still needs approval."""
+    return {"ok": True, "data": waitlist.active_entries(db, patient_id)}
+
+
+def leave_waitlist(db: Connection, args: LeaveWaitlist, patient_id: int, session_id: str) -> Result:
+    """Remove my active waitlist entry only on explicit request."""
+    if not waitlist.leave(db, patient_id, args.entry_id, session_id):
+        return error("NOT_FOUND", "Active waitlist entry not found.")
+    return {"ok": True, "data": {"entry_id": args.entry_id, "status": "removed"}}
 
 
 class Coverage(ToolInput):
@@ -222,6 +274,8 @@ def insert_booking(db: Connection, slot_id: int, patient_id: int) -> Result:
         "VALUES (%s, %s, 'confirmed') RETURNING id",
         (patient_id, slot_id),
     ).fetchone()
+    waitlist.lock_queues(db, slot_id)
+    waitlist.fulfill(db, patient_id, slot_id)
     return {"ok": True, "data": {"booking_id": booking_id, "slot_id": slot_id}}
 
 
@@ -237,6 +291,8 @@ def release_booking(db: Connection, booking_id: int, slot_id: int) -> Result:
     """Cancel the locked booking and release its slot together."""
     db.execute("UPDATE bookings SET status = 'cancelled' WHERE id = %s", (booking_id,))
     db.execute("UPDATE slots SET status = 'free' WHERE id = %s", (slot_id,))
+    waitlist.lock_queues(db, slot_id)
+    waitlist.offer(db, slot_id)
     return {"ok": True, "data": {"booking_id": booking_id, "status": "cancelled"}}
 
 
@@ -278,12 +334,15 @@ def move_slots(db: Connection, old_id: int, new_id: int, lock: bool) -> Result:
         WHERE s.id IN (%s, %s) ORDER BY s.id
     """
     if lock:
-        query += " FOR UPDATE OF s"
+        # A queue offer checks its slot foreign key with a compatible key-share lock.
+        query += " FOR NO KEY UPDATE OF s"
     with db.cursor(row_factory=dict_row) as cursor:
         rows = cursor.execute(query, (old_id, new_id))
         slots = {row["slot_id"]: row for row in rows}
     if old_id not in slots or new_id not in slots:
         return error("NOT_FOUND", "Appointment slot not found.")
+    if lock:
+        waitlist.lock_queues(db, old_id, new_id)
     old, new = slots[old_id], slots[new_id]
     now = clock.clinic_now()
     if old["start_time"] <= now or new["start_time"] <= now:
@@ -335,12 +394,13 @@ def reschedule_booking(db: Connection, args: RescheduleBooking, patient_id: int,
     if not claim["ok"]:
         return claim
     old_id = current["original"]["slot_id"]
-    released = release_booking(db, args.booking_id, old_id)
-    if not released["ok"]:
-        return released
+    # Fulfill before offering the old slot so a same-day mover never receives it.
     created = insert_booking(db, args.new_slot_id, patient_id)
     if not created["ok"]:
         return created
+    released = release_booking(db, args.booking_id, old_id)
+    if not released["ok"]:
+        return released
     ids = {"original_booking_id": args.booking_id, "replacement_booking_id": created["data"]["booking_id"],
            "original_slot_id": old_id, "replacement_slot_id": args.new_slot_id}
     audit(db, session_id, patient_id, "rescheduled", {"action_id": action_id, **ids})

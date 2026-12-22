@@ -53,7 +53,7 @@ services:
       <<: *clinic
       MCP_URL: ${MCP_URL:-http://mcp:8001/mcp}
       COVERAGE_MCP_URL: ${COVERAGE_MCP_URL:-http://coverage:8002/mcp}
-      PROMPT_VERSION: ${PROMPT_VERSION:-v5}
+      PROMPT_VERSION: ${PROMPT_VERSION:-v6}
       FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_BASE_URL: ${LLM_BASE_URL}

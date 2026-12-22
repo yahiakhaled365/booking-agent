@@ -13,6 +13,9 @@ QUOTED_ACTIONS = ("book_slot", "reschedule_booking")
 WRITE_ACTIONS = (*QUOTED_ACTIONS, "cancel_booking")
 
 TOOLS = {
+    "join_waitlist": (ops.JoinWaitlist, ops.join_waitlist),
+    "get_my_waitlist": (ops.MyWaitlist, ops.get_my_waitlist),
+    "leave_waitlist": (ops.LeaveWaitlist, ops.leave_waitlist),
     "reschedule_booking": (ops.RescheduleBooking, ops.reschedule_booking),
     "check_coverage": (ops.Coverage, ops.check_coverage),
     "get_my_profile": (ops.MyProfile, ops.get_my_profile),
@@ -89,7 +92,7 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
             if action_id is None:
                 return ops.error("APPROVAL_REQUIRED", "A move requires an approved action.")
             function = partial(function, session_id=session_id, action_id=action_id)
-        if name == "save_preference":
+        if name in ("save_preference", "join_waitlist", "leave_waitlist"):
             function = partial(function, session_id=session_id)
         if name in QUOTED_ACTIONS:
             function = partial(function, quote=quote)

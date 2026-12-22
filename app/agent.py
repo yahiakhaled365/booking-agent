@@ -10,9 +10,9 @@ from app import clock, escalation, llm, tools
 from app.memory.preferences import prompt_block
 
 MAX_STEPS = 8
-VERSION = os.getenv("PROMPT_VERSION", "v5")
-if VERSION not in ("v1", "v2", "v3", "v4", "v5"):
-    raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4 or v5")
+VERSION = os.getenv("PROMPT_VERSION", "v6")
+if VERSION not in ("v1", "v2", "v3", "v4", "v5", "v6"):
+    raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4, v5 or v6")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 history: dict[str, tuple[int, list[llm.Message]]] = {}
 

@@ -382,14 +382,76 @@ orders. Ordinary booking claims only its destination slot. The conditional
 update and unique index on confirmed bookings still guard against competing
 claims.
 
-After revalidation the attempt claims the replacement, cancels the old
-booking, releases its slot and inserts a confirmed booking. The rescheduled
+After revalidation the attempt claims and confirms the replacement before
+cancelling the old booking and releasing its slot (see decision 37). The rescheduled
 event contains the action ID and both booking and slot IDs. All these writes
 share one savepoint. A refusal or exception rolls them back together. The
 outer transaction retains the human decision, execution outcome and tool
 audit. As with other approvals, a failure of the outer transaction itself
 cannot persist a decision.
 
-Phase 8B can create a waitlist offer immediately after release_booking
-frees a slot, using that same connection and savepoint for both cancellation
-and rescheduling. Any later failure of the move must roll back the offer too.
+## 35. Keep waitlist membership reversible
+
+Joining and leaving change only the patient's own queue membership. Prompt
+v6 requires explicit requests for both, like saving preferences. This is a
+model instruction, not an independent verification of user intent. The
+dispatcher rejects model-supplied identity. Each change is audited in its
+transaction. A patient may leave and later rejoin at the back of a full queue.
+
+A full day must contain all expected starts from seed.slot_times for that
+doctor and have remaining future appointments, all booked. Today's expected
+starts come from yesterday's schedule because generation starts tomorrow.
+An empty or partial calendar cannot establish that a day is full. For a
+future free slot the patient should use the existing booking flow.
+
+## 36. Offer released slots in queue order
+
+A release looks at waiting patients for that doctor and clinic date ordered
+by creation time and then ID. Each candidate is checked with validate_booking.
+A missing referral or unknown coverage leaves the entry in place. Other
+failures abort the operation so a technical problem cannot silently change
+priority. A free slot may have no eligible recipient.
+
+An offer is a notice, not a reservation. The first successful approved
+booking or move claims the slot. Each action still needs its own trusted
+eligibility and quote checks. Automatic audit events use the affected
+patient and a system session named waitlist. The releasing patient sees
+no queue information in their action result.
+
+## 37. Fulfill membership and recycle offers inside the appointment transaction
+
+Any confirmed visit fulfills the patient's active entry for its doctor and
+date. Booking an offered slot displaces a different recipient to waiting
+without changing created_at. If the successful patient held another offer,
+that free future slot passes to the earliest eligible waiting patient. Leaving
+an offered entry applies the same check before passing it on.
+
+Moves now insert the replacement before releasing the original appointment.
+The two slots are distinct and the unique booking index applies per slot.
+This order fulfills a mover's membership first, preventing a same-day move
+from offering the old slot back to that patient. Confirmation, release,
+queue transitions and audit events share the execution savepoint. Failure
+restores them together while the decision and failed execution remain audited.
+
+Retrieval hides past dates and reports stale offers as waiting without a
+slot or time. The next booking or offer for that day clears stale references
+before selecting candidates. No worker expires historical rows or sends
+notifications. Availability can change after retrieval.
+
+## 38. Serialize waitlist changes using the doctor's row
+
+Appointment writes lock the original booking when applicable, then affected
+slots in ascending ID order, then the doctors in ascending ID order. Cross-
+doctor moves take both doctor locks before either queue changes. Slot locks
+use FOR NO KEY UPDATE to allow the key-share locks needed by offer foreign
+keys. Joining and leaving take the doctor lock before checking current state.
+They read slots without requesting conflicting update locks. After a wait,
+a separate statement reads committed availability or queue data.
+
+A partial unique index enforces one waiting or offered entry per patient,
+doctor and day. Another prevents two active offers for a single slot.
+The waiting index follows doctor, date, creation time and ID. Queue locks
+serialize different days for the same doctor too. This favors simplicity
+at demo scale. Long queues increase eligibility checks and lock duration.
+Direct administrative writes must follow the same lock order for these
+guarantees to hold.
