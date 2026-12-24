@@ -220,7 +220,7 @@ Use a separate process and run cases sequentially. The environment and
 temporary function replacements are process-global. A future architecture
 can supply another chat callable to `execute` and adapt its observations
 to this same evidence format. The scorer consumes observations independently
-of the model or architecture. No live mode is available.
+of the model or architecture. Paid mode requires the separate controls below.
 
 ### Reproduction in PowerShell
 
@@ -350,12 +350,112 @@ Keep these files local and use only synthetic inputs. Elapsed milliseconds
 measure the conversation and simulated decisions, excluding setup and
 scoring. Offline model ID, tokens and cost are null.
 
-### Prerequisites for Phase 9C
+## Phase 9C.1 shared accounting
 
-The production budget check sums llm_calls in the active search path.
-An isolated case starts with an empty ledger and drops it at cleanup.
-Before any live comparison, establish a durable shared budget check and
-usage ledger outside disposable schemas, enforce provider limits across
-attempts and verify pricing. Record actual model IDs and returned token
-counts. Leave cost unknown if either pricing or usage cannot be verified.
-Fresh provider requests are required for every formal repetition.
+Deploy the updated application to every caller before allowing paid work.
+Older images can bypass the ledger. In a new database initialize once with
+`docker @offline app.usage --init` using the mount settings above. This
+creates only the accounting schema and requires no provider connection.
+Repeated initialization leaves the original ceiling, activation time and
+spending intact. Missing tables block dispatch. Keep this schema in backups.
+
+The reported $4.98 was remaining credit at the time of planning. Existing
+`llm_calls` are historical. Neither their costs nor a second copy of new
+charges enter the forward total. All current app and runner requests use
+the same database and ledger. The effective limit is the lower of the
+stored initial ceiling ($4.00 here) and the process's LLM_BUDGET_USD.
+Use the same setting everywhere. Raising an environment value cannot
+increase the stored ceiling. The balance view reports the stored limit.
+Spending through other clients and provider billing changes are outside
+this local control. Check actual credit and provider limits before a pilot.
+
+### Admission and pricing
+
+The supplied [public model pricing snapshot](https://api.cerebras.ai/public/v1/models)
+gives USD per million input and output tokens. The context assumptions use
+the [Cerebras model listing](https://providers.dev/providers/cerebras/)
+and [Qwen entry](https://providers.dev/entries/cerebras/qwen-3.8-27b).
+These are secondary context sources. Confirm both deployments still accept
+at most 131,072 input tokens and that rates and returned model IDs match
+before paid evaluation. Pause if any assumption changes.
+
+| Model | Input | Output | Maximum hold at 600 output | Minimum whole-cent ceiling |
+|---|---:|---:|---:|---:|
+| qwen-3.8-27b | 0.99 | 1.49 | $0.13065528 | $0.14 |
+| gpt-oss-120b | 0.35 | 0.75 | $0.04632520 | $0.05 |
+
+The hold is (131072 times input rate plus output cap times output rate)
+divided by one million. The client sees the message history, prompt and
+serialized tool definitions but lacks an authoritative bound on provider
+templating, hidden formatting and tokenization. Byte and character counts
+cannot establish a smaller guaranteed bound. Reserve the entire input
+window plus capped output even if they share context. Actual charges use
+reported prompt and completion counts once, including reasoning and cache
+breakdowns. This assumes no additional fees.
+
+Those minimums admit one request. Every subsequent attempt needs the
+same free capacity after settled spend. A hypothetical $0.15 Qwen run
+could start another request only while cumulative charges are at most
+$0.01934472. The shared limit can stop a campaign earlier.
+
+### Explicit live selection
+
+Offline selection remains the default. Use `docker @offline evals.runner --help`
+to inspect options without dispatch. Only after separate spending approval
+use `--live` with a unique `--run`, `--tier` (main or small),
+`--campaign-usd`, `--max-requests`, `--max-completion` and
+`--max-repetitions`. The actual `--repetitions` defaults to one.
+Select cases explicitly for pilots. The default split is development.
+Scripts are incompatible with live execution. The existing eight-step
+limit applies to each user turn. RPM throttling remains process-local.
+Run one campaign writer at a time, separately from the API process.
+
+Results separate fixture preparation, summed provider attempt latency
+(excluding rate waits and backoff), and total sample time including
+cleanup and scoring, before JSONL persistence. Costs are decimal strings.
+Missing usage remains null. Attempt counts include retries. Inspect the
+requested model in the manifest and returned IDs in each row. Never pool
+live results with scripted or fixture results.
+
+The campaign name pins the manifest and limits in PostgreSQL. A committed
+sample claim prevents replay if a process dies between dispatch and JSONL
+flush. Resume the same file and configuration after a clean sample boundary.
+An infrastructure error stops the campaign. A missing row with an existing
+claim blocks automatic replay. Inspect the ledger and preserve the incomplete
+run. If further work is approved, use a separate campaign for outstanding
+work and account for prior spend. Never delete claims to repeat a paid call.
+
+### Inspection and uncertain requests
+
+From PowerShell with the Compose database running, inspect without printing
+credentials.
+
+```powershell
+'BEGIN READ ONLY; SELECT * FROM accounting.balance; COMMIT;' | docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+'BEGIN READ ONLY; SELECT id,started,campaign,sample,model,provider_model,status,reserved,latency_ms FROM accounting.attempts WHERE cost IS NULL ORDER BY id; COMMIT;' | docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+
+Stop all callers before manual reconciliation. A pending attempt could be
+in flight or interrupted. An uncertain attempt could have been billed.
+Match time, deployment and usage to independently verified provider billing.
+If attribution or cost remains unclear, leave the hold untouched. Never
+infer zero from elapsed time. For a verified charge an administrator can
+use the following parameterized transaction in psql with variables
+`attempt_id`, `verified_usd` and a non-sensitive `evidence_reference`.
+Only enter zero with positive evidence of no charge. Record the full
+charge even if it exceeds the original hold.
+
+```sql
+BEGIN;
+SELECT * FROM accounting.budget FOR UPDATE;
+UPDATE accounting.attempts
+SET status='manual', cost=:'verified_usd'::numeric, note=:'evidence_reference'
+WHERE id=:'attempt_id'::bigint AND status IN ('pending','uncertain')
+  AND :'verified_usd' ~ '^[0-9]+([.][0-9]+)?$' AND length(:'evidence_reference') > 0
+RETURNING id, status, cost, note;
+SELECT * FROM accounting.balance;
+```
+
+Commit only after checking exactly one correct row and the resulting
+balance. Otherwise roll back. Recheck pricing, limits and provider credit
+before restarting. This never rewrites previously captured JSONL evidence.

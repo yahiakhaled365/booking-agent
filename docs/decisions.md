@@ -455,3 +455,32 @@ serialize different days for the same doctor too. This favors simplicity
 at demo scale. Long queues increase eligibility checks and lock duration.
 Direct administrative writes must follow the same lock order for these
 guarantees to hold.
+
+## 39. Share one forward spending window across app and evaluation
+
+The clinic search path changes for every evaluation sample. A separate
+accounting schema and independent committed connections keep charges
+through cleanup, rollbacks, retries and restarts. The activation balance
+already reflects historical usage. Keep the old clinic ledger for history
+and count new attempts only in accounting. The stored ceiling survives
+reinitialization. Campaign limits further constrain the same funds.
+
+## 40. Reserve before dispatch and stop on uncertainty
+
+Lock the budget row for admission, commit a full hold, then release the
+database connection before HTTP. At capstone scale a second simultaneous
+request fails closed while a hold exists. This sacrifices throughput and
+avoids leases that could expire after a billable crash. Each attempt has
+one conditional settlement. Usage without trustworthy token counts or
+model identity needs manual review. Transport errors and server errors
+also retain the hold. Explicit client rejections including rate limits are
+assumed unbilled. Only throttling can trigger retries, each with a new
+reservation. Disable SDK retries and redirects to keep one admission path.
+
+## 41. Pin paid runs and claim repetitions before execution
+
+Live execution is opt-in and uses the existing agent, tools and scorer.
+The campaign name binds the configuration and limits across restarts.
+A durable claim prevents duplicate dispatch when the local result file
+is incomplete. An interrupted sample may require manual investigation.
+See docs/evaluation.md for limits, assumptions and reconciliation.

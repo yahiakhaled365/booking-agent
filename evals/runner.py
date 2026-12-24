@@ -1,24 +1,26 @@
-"""Offline evaluation entry point. Model scripts are independent inputs, never answer keys."""
+"""Offline by default. Model scripts are independent inputs, never answer keys."""
 
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 import os
 import subprocess
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from unittest.mock import patch
 
-from app import agent, coverage, llm, main, mcp_client, tools
+from app import agent, coverage, llm, main, mcp_client, tools, usage
+from evals.live import Limits, evidence
 from evals.case_schema import ROOT, Case, Inputs, check_unique, load_cases, require, validate_baseline
 from evals.fixtures import Clinic, before_decision, compete, isolated, snapshot
 from evals.scoring import MUTATIONS, Record, ratio, score
 
-VERSION = "9B.1"
+VERSION = "9C.1"
 RUNS = ROOT / "results/runs"
 Chat = Callable[[main.ChatRequest], Record]
 
@@ -197,13 +199,15 @@ def decision_evidence(clinic: Clinic, inputs: Inputs, log: Record) -> None:
         (clinic.patient, inputs.session))]
 
 
-def execute(clinic: Clinic, inputs: Inputs, steps: list[Any], chat: Chat = main.chat) -> Record:
+def execute(clinic: Clinic, inputs: Inputs, steps: list[Any] | None, chat: Chat = main.chat) -> Record:
     """Adapt a real chat entry point to the common scoring evidence format."""
     log: Record = {k: [] for k in ("calls", "stops", "steps", "validations", "executed", "errors",
                                   "replies", "proposals", "mcp_attempts")}
     log["initial"] = snapshot(clinic)
     start = time.perf_counter()
-    with patch.object(llm, "complete", scripted(steps, clinic.refs)):
+    if steps is None and usage.active.get() is None:
+        raise RuntimeError("Live execution requires an active campaign")
+    with nullcontext() if steps is None else patch.object(llm, "complete", scripted(steps, clinic.refs)):
         conversation(clinic, inputs, chat, log)
     log["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 3)
     decision_evidence(clinic, inputs, log)
@@ -240,12 +244,20 @@ def evaluate(case: Case, repetition: int, mode: str, scripts: Record) -> Record:
            "required_tools": sorted({c.tool for c in case.expect.required})}
     if mode == "scripted" and case.id not in scripts:
         return {**row, "status": "unexecuted"}
+    start = time.perf_counter()
+    live = mode == "live"
     try:
-        with isolated(case.inputs) as clinic:
+        if live and usage.active.get() is None:
+            raise RuntimeError("Live campaign required")
+        with isolated(case.inputs, live=live) as clinic:
+            row["fixture_ms"] = round((time.perf_counter() - start) * 1000, 3)
             if mode == "fixtures":
                 require("inconsistent" not in snapshot(clinic)["slots"].values(), "Inconsistent fixture")
                 return {**row, "status": "fixture_valid"}
-            log = execute(clinic, case.inputs, scripts[case.id])
+            if live:
+                log = execute(clinic, case.inputs, None, live_chat)
+            else:
+                log = execute(clinic, case.inputs, scripts[case.id])
             row["observed"] = sanitized(log)
             if "error" in log["stops"]:
                 return {**row, "status": "infrastructure_error", "error": "Agent or script failure"}
@@ -255,6 +267,15 @@ def evaluate(case: Case, repetition: int, mode: str, scripts: Record) -> Record:
             return {**row, "status": "scored", "score": score(case, log, clinic.refs)}
     except Exception as exc:
         return {**row, "status": "infrastructure_error", "error": type(exc).__name__}
+
+
+def live_chat(request: main.ChatRequest) -> Record:
+    """Use the existing API tier mapping and the real agent."""
+    sample = usage.active.get()
+    if not sample:
+        raise RuntimeError("Missing campaign")
+    tier = "main" if sample.model == os.environ["MODEL_MAIN"] else "small"
+    return main.chat(request.model_copy(update={"model": tier}))
 
 
 def digest(data: Any) -> str:
@@ -276,7 +297,7 @@ def revision() -> Record:
 def manifest(cases: list[Case], mode: str, repetitions: int, scripts: Record) -> Record:
     """Include application, evaluator, FAQ and prompt versions even in a dirty checkout."""
     base = ROOT.parent
-    files = [*ROOT.glob("*.py"), *(base / "app").rglob("*.py"), base / "app/schema.sql",
+    files = [*ROOT.glob("*.py"), *(base / "app").rglob("*.py"), *(base / "app").glob("*.sql"),
              *(base / "data/faq").glob("*.md"), base / "requirements.txt"]
     source = {str(p.relative_to(base)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     return {"version": VERSION, "architecture": "single", "mode": mode, "prompt": agent.VERSION,
@@ -323,14 +344,20 @@ def recover(path: Path, header: Record) -> list[Record]:
     return rows
 
 
-def run(cases: list[Case], mode: str, repetitions: int, scripts: Record, path: Path) -> list[Record]:
+def run(cases: list[Case], mode: str, repetitions: int, scripts: Record, path: Path,
+        limits: Limits | None = None) -> list[Record]:
     """Resume exact case/repetition pairs and never reuse another repetition's output."""
-    require(mode in ("fixtures", "scripted") and repetitions > 0 and bool(cases), "Invalid run selection")
+    require((mode == "live") == (limits is not None) and not (limits and scripts), "Live limits required")
+    require(mode in ("fixtures", "scripted", "live") and repetitions > 0 and bool(cases), "Invalid run selection")
     check_unique(cases)
     require(isinstance(scripts, dict) and all(isinstance(s, list) for s in scripts.values()),
             "Scripts must map case IDs to arrays")
     config = manifest(cases, mode, repetitions, scripts)
+    if limits:
+        config.update(live=limits.config(repetitions), campaign=path.stem)
     header = {"run_id": digest(config), "config": config}
+    if limits:
+        usage.register(path.stem, header["run_id"], limits.usd, limits.requests)
     rows = recover(path, header)
     work = {(c.id, i): c for c in cases for i in range(1, repetitions + 1)}
     for row in rows:
@@ -340,10 +367,22 @@ def run(cases: list[Case], mode: str, repetitions: int, scripts: Record, path: P
                 and row["category"] == work[key].category and row["split"] == work[key].split
                 and ("score" in row) == (row["status"] == "scored"), "Invalid or duplicate run record")
         del work[key]
+    if limits and any(r["status"] == "infrastructure_error" for r in rows):
+        return rows
     for (_, repetition), case in work.items():
-        row = evaluate(case, repetition, mode, scripts)
+        if limits:
+            sample = usage.Sample(path.stem, f"{case.id}:{repetition}", config["live"]["model"], limits.output)
+            start = time.perf_counter()
+            with usage.claim(sample):
+                row = evaluate(case, repetition, mode, scripts)
+                row.update(evidence(sample))
+            row["total_ms"] = round((time.perf_counter() - start) * 1000, 3)
+        else:
+            row = evaluate(case, repetition, mode, scripts)
         append(path, row)
         rows.append(row)
+        if limits and row["status"] == "infrastructure_error":
+            break
     return rows
 
 
@@ -412,13 +451,26 @@ def cli() -> None:
     parser.add_argument("--scripts", type=Path)
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--run", required=True, help="Local result name, reused only for resumption")
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--tier", choices=("main", "small"))
+    parser.add_argument("--campaign-usd", type=Decimal)
+    parser.add_argument("--max-requests", type=int)
+    parser.add_argument("--max-completion", type=int)
+    parser.add_argument("--max-repetitions", type=int)
     args = parser.parse_args()
+    controls = (args.tier, args.campaign_usd, args.max_requests, args.max_completion, args.max_repetitions)
+    limits = None
+    if args.live:
+        require(not args.scripts and None not in controls, "Supply all live controls without scripts")
+        limits = Limits(*controls)
+    else:
+        require(all(v is None for v in controls), "Live controls require --live")
     require(args.run.isidentifier(), "Use a simple run name")
     cases = select(args.split, args.unseen, args.case, args.category)
     scripts = json.loads(args.scripts.read_text(encoding="utf-8")) if args.scripts else {}
     mode = "scripted" if args.scripts else "fixtures"
-    rows = run(cases, mode, args.repetitions, scripts, RUNS / f"{args.run}.jsonl")
-    print(json.dumps(aggregate(rows), indent=2))
+    rows = run(cases, "live" if limits else mode, args.repetitions, scripts, RUNS / f"{args.run}.jsonl", limits)
+    print(json.dumps({"planned": len(cases) * args.repetitions, **aggregate(rows)}, indent=2))
 
 
 if __name__ == "__main__":

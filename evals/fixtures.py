@@ -40,7 +40,7 @@ async def transport(url: str, inputs: Inputs) -> AsyncIterator[Any]:
 
 
 @contextmanager
-def isolated(inputs: Inputs) -> Iterator[Clinic]:
+def isolated(inputs: Inputs, *, live: bool = False) -> Iterator[Clinic]:
     """Restore process globals and remove even partially prepared schemas on exit."""
     name = "eval_" + uuid4().hex
     schema = sql.Identifier(name)
@@ -48,8 +48,9 @@ def isolated(inputs: Inputs) -> Iterator[Clinic]:
         stack.enter_context(patch.dict(os.environ, PGOPTIONS=f"-c search_path={name}", **URLS))
         stack.enter_context(patch.object(clock, "clinic_now", lambda: NOW))
         stack.enter_context(patch.object(agent, "history", {}))
-        stack.enter_context(patch.object(llm, "OpenAI", side_effect=RuntimeError("Offline only")))
-        stack.enter_context(patch.object(llm, "complete", side_effect=RuntimeError("No script")))
+        if not live:
+            stack.enter_context(patch.object(llm, "OpenAI", side_effect=RuntimeError("Offline only")))
+            stack.enter_context(patch.object(llm, "complete", side_effect=RuntimeError("No script")))
         stack.enter_context(patch.object(mcp_client, "streamable_http_client", lambda url: transport(url, inputs)))
         db = stack.enter_context(connect())
         require(db.execute("SELECT to_regtype('public.vector')").fetchone()[0] is not None,

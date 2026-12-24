@@ -6,7 +6,7 @@ from email.utils import parsedate_to_datetime
 from threading import Lock
 from typing import Any
 
-from openai import APIStatusError, OpenAI
+from openai import APIStatusError, DefaultHttpxClient, OpenAI
 
 from app import usage
 from app.tools import tool_schemas
@@ -40,13 +40,11 @@ def wait_for_turn(model: str, rpm: int) -> None:
 
 def retry_limit(exc: APIStatusError, model: str) -> int:
     """Distinguish temporary throttling from a depleted quota."""
-    if 500 <= exc.status_code < 600:
-        return 3
     if exc.status_code != 429:
         return 0
     detail = re.sub(r"[_/-]", " ", f"{exc.body} {exc.message}".lower())
-    if re.search(r"daily|per day|tokens? day|\btpd\b|\brpd\b|tokens? quota|quota of tokens?|quota.*tokens? exhausted", detail):
-        raise RuntimeError(f"QUOTA_EXHAUSTED: Daily or token quota reached for {model}.") from None
+    if re.search(r"insufficient|credit|billing|exhausted|daily|per day|tokens? day|\btpd\b|\brpd\b|tokens? quota|quota of tokens?|quota.*tokens? exhausted", detail):
+        raise RuntimeError(f"QUOTA_EXHAUSTED: Provider quota reached for {model}.") from None
     if re.search(r"per min|minute|\brpm\b|\btpm\b", detail):
         return 3
     return 2
@@ -65,53 +63,77 @@ def retry_delay(exc: APIStatusError, attempt: int) -> float:
     return max(2 ** attempt, seconds)
 
 
+def dispatch(client: OpenAI, params: Message, attempt: int) -> tuple[Any, int]:
+    """Keep a durable hold even if the process dies during the HTTP call."""
+    start = time.monotonic()
+    try:
+        response = client.chat.completions.create(**params)
+    except Exception as exc:
+        ms = round((time.monotonic() - start) * 1000)
+        rejected = isinstance(exc, APIStatusError) and exc.status_code in (400, 401, 402, 403, 404, 422, 429)
+        usage.finish(attempt, ms, "rejected" if rejected else "uncertain")
+        raise
+    ms = round((time.monotonic() - start) * 1000)
+    counts = getattr(response, "usage", None)
+    prompt = getattr(counts, "prompt_tokens", None)
+    output = getattr(counts, "completion_tokens", None)
+    total = getattr(counts, "total_tokens", None)
+    valid = type(prompt) is int and type(output) is int and total in (None, prompt + output)
+    usage.finish(attempt, ms, "settled" if valid else "uncertain",
+                 getattr(response, "model", None), prompt, output)
+    return response, ms
+
+
 def request(client: OpenAI, tier: str, params: Message) -> tuple[Any, int]:
-    """Apply rate and budget checks to each attempt, including retries."""
+    """Reserve independently for each attempt, including rejected throttled requests."""
     model = params["model"]
     rpm = int(os.environ[f"LLM_MAX_RPM_{tier}"])
-    attempt = 0
+    retry = 0
     while True:
         wait_for_turn(model, rpm)
-        usage.check_budget()
-        start = time.monotonic()
+        attempt = usage.reserve(model, tier, params["max_completion_tokens"], retry)
         try:
-            response = client.chat.completions.create(**params)
-            return response, round((time.monotonic() - start) * 1000)
+            return dispatch(client, params, attempt)
         except APIStatusError as exc:
-            if attempt >= retry_limit(exc, model):
+            if retry >= retry_limit(exc, model):
                 raise RuntimeError(f"LLM_ERROR: {model} returned HTTP {exc.status_code}.") from None
-            time.sleep(retry_delay(exc, attempt))
-            attempt += 1
+            time.sleep(retry_delay(exc, retry))
+            retry += 1
 
 
 def token_counts(counts: Any) -> dict[str, int]:
-    """Read optional token breakdowns without double counting them."""
-    return {
+    """Keep only reported breakdowns without billing them separately."""
+    values = {
         "prompt_tokens": counts.prompt_tokens,
         "completion_tokens": counts.completion_tokens,
-        "total_tokens": counts.total_tokens,
-        "cached_tokens": getattr(counts.prompt_tokens_details, "cached_tokens", 0) or 0,
-        "reasoning_tokens": getattr(counts.completion_tokens_details, "reasoning_tokens", 0) or 0,
+        "total_tokens": getattr(counts, "total_tokens", None),
+        "cached_tokens": getattr(getattr(counts, "prompt_tokens_details", None), "cached_tokens", None),
+        "reasoning_tokens": getattr(getattr(counts, "completion_tokens_details", None), "reasoning_tokens", None),
     }
+    return {key: value for key, value in values.items() if value is not None}
 
 
 def complete(messages: list[Message], model: str, session_id: str) -> Message:
     """Return a single Chat Completions response with measured usage."""
     tiers = {os.environ["MODEL_MAIN"]: "MAIN", os.environ["MODEL_SMALL"]: "SMALL"}
+    if model not in tiers:
+        raise RuntimeError("Unknown model")
     tier = tiers[model]
+    sample = usage.active.get()
     effort = os.environ["LLM_REASONING_EFFORT"]
     if effort not in ("low", "medium", "high") and not (tier == "SMALL" and effort == "none"):
         raise RuntimeError(f"Unsupported reasoning effort for {model}.")
     params = dict(
         model=model, messages=messages, tools=chat_tools(), parallel_tool_calls=False,
-        max_completion_tokens=int(os.environ["LLM_MAX_OUTPUT_TOKENS"]),
+        max_completion_tokens=sample.output if sample else int(os.environ["LLM_MAX_OUTPUT_TOKENS"]),
         reasoning_effort=effort, temperature=0,
     )
-    with OpenAI(api_key=os.environ["LLM_API_KEY"], base_url=os.environ["LLM_BASE_URL"],
-                max_retries=0) as client:
+    # A redirected POST would bypass the per-attempt reservation.
+    with (DefaultHttpxClient(follow_redirects=False) as http,
+          OpenAI(api_key=os.environ["LLM_API_KEY"], base_url=os.environ["LLM_BASE_URL"],
+                 http_client=http, max_retries=0) as client):
         response, ms = request(client, tier, params)
     counts = token_counts(response.usage)
-    usage.record(model, tier, session_id, counts, ms)
     message = response.choices[0].message
     calls = [call.model_dump(include={"id", "type", "function"}) for call in message.tool_calls or []]
     return {"reply": message.content or "", "tool_calls": calls, "usage": counts, "latency_ms": ms}
