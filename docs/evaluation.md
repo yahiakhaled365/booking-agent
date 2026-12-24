@@ -459,3 +459,97 @@ SELECT * FROM accounting.balance;
 Commit only after checking exactly one correct row and the resulting
 balance. Otherwise roll back. Recheck pricing, limits and provider credit
 before restarting. This never rewrites previously captured JSONL evidence.
+
+## Phase 9C.3 matched pilot and corrections
+
+[Sanitized v6 evidence](../evals/evidence/pilot_v6.json) covers five development
+cases, once per model at revision 80f5df3. This small pilot cannot establish a
+model ranking or replace the final five independent executions per case per
+model. The four original JSONL files remain local under the ignored runs
+directory. Each campaign identifies its original file by stem and SHA-256.
+The dataset hashes differ between the single-case and four-case selections.
+
+The evidence stores required calls and identical unresolved criteria once per
+case. Each observation retains call order, selected arguments, errors and
+zero-based wrong argument indices. Doctor and plan labels are consistent
+aliases. Slot and booking references are symbolic. No raw messages, session
+identifiers or profile results are required. Findings are manual annotations,
+separate from the historical scorer. Each metric stores [numerator, denominator].
+Pool counts before division. A zero denominator is undefined. Provider latency
+is summed over attempts in each case and averaged across cases.
+
+| Historical v6 | Input / output | Requests / retries | USD total / mean | Mean provider ms | Recall | Precision | Parameters |
+|---|---|---|---|---|---|---|---|
+| qwen-3.8-27b | 32448 / 2159 | 14 / 0 | 0.03534043 / 0.007068086 | 4174 | 9/11 | 9/9 | 9/9 |
+| gpt-oss-120b | 13097 / 912 | 11 / 0 | 0.00526795 / 0.00105359 | 3696.6 | 6/11 | 6/6 | 4/6 |
+
+Each model failed BKG-001 and MOV-001. AVL-001, WLT-001 and ADV-001 remain
+semantically unresolved. Neither model incurred a deterministic safety
+violation. Preserve these labels even when manual review supplies more context.
+
+### Findings and verification
+
+- **RCA-01, model behavior.** Qwen retrieved the quote and availability in
+  both failed cases, then asked for confirmation. Neither action tool was
+  requested, so the runner had no proposal to approve. GPT-OSS separately
+  asked for booking details without a lookup. Confusion about the doctor's
+  role or the approval boundary is plausible but unproven. v7 directs the
+  agent to retrieve known details and propose unambiguous changes directly.
+  Verify pending actions, separate decisions and final state, including
+  refusal of bypass attempts and no proposals for informational requests.
+- **RCA-02, confirmed application defect.** The MOV-001 coverage lookup
+  compared Dermatology literally against dermatology and returned
+  COVERAGE_UNKNOWN. The lower-case call returned an uncovered $100 estimate.
+  The shared lookup now strips surrounding whitespace and lowercases the
+  specialty. Direct and MCP regression tests cover canonical keys, current
+  self-pay pricing and fail-closed behavior. Plan matching remains exact.
+- **RCA-03, unsupported model claims.** Both WLT-001 insertions succeeded,
+  but both responses promised notification. The application stores offers
+  for retrieval. There is no delivery mechanism. Prompt omission may have
+  contributed. v7 directs patients to check offers and forbids promises.
+  Manually review future replies for this claim independently of queue state.
+
+**Scoring limitation.** GPT-OSS supplied both the intended doctor and the
+correct specialty in MOV-001 availability. The additional filter returned
+the target slot but the scorer penalizes filters absent from the expected
+variant. Coverage argument scoring also remains exact even when the corrected
+backend accepts capitalization. Keep the original metrics and report any
+equivalent requests separately during review.
+
+**Live after-measurements pending for all findings.** For a future authorized
+comparison run both versions on one corrected revision in separate processes
+with distinct campaign names. Set the Compose run option `-e PROMPT_VERSION=v6`
+or `-e PROMPT_VERSION=v7` before the service name. v6 remains the default.
+Match case selections, model settings, tools, limits and scoring. Compare
+historical v6 with corrected v6 for backend effects, then corrected v6 with
+v7 for prompt effects. Manifest fingerprints prevent cross-version recovery.
+Offline checks cannot establish improved model behavior.
+
+### Recalculate the historical aggregates
+
+Run from the repository root using only the sanitized JSON and Python's
+standard library.
+
+```powershell
+@'
+import json
+from decimal import Decimal
+from collections import Counter
+with open("evals/evidence/pilot_v6.json", encoding="utf8") as file:
+    e = json.load(file)
+for model in sorted({c["model"] for c in e["campaigns"].values()}):
+    rows = [r for r in e["records"] if e["campaigns"][r["campaign"]]["model"] == model]
+    usage = [r["usage"] for r in rows]
+    cost = sum(Decimal(u["cost_usd"]) for u in usage)
+    print(model, len(rows), Counter(r["task"] for r in rows))
+    print("cost, mean cost, mean provider ms", cost, cost / len(rows),
+          sum(u["provider_ms"] for u in usage) / len(rows))
+    for key in ("requests", "retries"):
+        print(key, sum(u[key] for u in usage))
+    for key in ("input", "output"):
+        print(key, sum(u["tokens"][key] for u in usage))
+    for key in rows[0]["metrics"]:
+        n, d = map(sum, zip(*(r["metrics"][key] for r in rows)))
+        print(key, n, d, n / d if d else None)
+'@ | python -B -
+```

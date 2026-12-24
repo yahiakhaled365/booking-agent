@@ -1,4 +1,6 @@
 import json
+import runpy
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -7,6 +9,34 @@ from pydantic import ValidationError
 
 from app import agent, llm, tools
 from app.main import ChatRequest, chat
+from evals import runner
+
+
+def test_prompt_versions(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Load real prompt files without resetting the agent's process-wide history."""
+    monkeypatch.delenv("PROMPT_VERSION", raising=False)
+    assert runpy.run_path(agent.__file__)["VERSION"] == "v6"
+    cases = runner.select("dev", None, ["AVL-001"], None)
+    path = tmp_path / "resume.jsonl"
+    prompts = Path(agent.__file__).with_name("prompts")
+    for number in range(1, 8):
+        version = f"v{number}"
+        monkeypatch.setenv("PROMPT_VERSION", version)
+        loaded = runpy.run_path(agent.__file__)
+        prompt = (prompts / f"system_{version}.txt").read_text()
+        assert (loaded["VERSION"], loaded["PROMPT"]) == (version, prompt)
+        if number < 6:
+            continue
+        monkeypatch.setattr(agent, "VERSION", loaded["VERSION"])
+        monkeypatch.setattr(agent, "PROMPT", loaded["PROMPT"])
+        config = runner.manifest(cases, "fixtures", 1, {})
+        assert config["prompt"] == version and config["prompt_hash"] == runner.digest(prompt)
+        if number == 6:
+            runner.recover(path, {"config": config})
+        else:
+            assert prompt != (prompts / "system_v6.txt").read_text()
+            with pytest.raises(ValueError, match="Incompatible run manifest"):
+                runner.recover(path, {"config": config})
 
 
 @pytest.fixture

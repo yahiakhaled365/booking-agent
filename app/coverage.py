@@ -19,13 +19,13 @@ class BookingValidation(NamedTuple):
 
 
 def get_rule(db: Connection, plan: str, specialty: str) -> CoverageRule | None:
-    """Look up the exact plan and specialty without assuming coverage."""
+    """Match the exact plan and the clinic's lowercase specialty key."""
     if not plan.strip():
         return None
     row = db.execute(
         "SELECT covered, patient_cost_cents, referral_required FROM coverage_rules "
         "WHERE plan = %s AND specialty = %s",
-        (plan, specialty),
+        (plan, specialty.strip().lower()),
     ).fetchone()
     return CoverageRule(*row) if row else None
 

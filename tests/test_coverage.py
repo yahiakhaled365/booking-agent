@@ -16,6 +16,16 @@ def slot_id(db: Connection, specialty: str) -> int:
     ).fetchone()[0]
 
 
+@pytest.mark.parametrize("specialty", ["general practice", "dermatology", "cardiology"])
+def test_specialty_key(clinic: Connection, specialty: str) -> None:
+    """Normalize only case and surrounding whitespace, never the plan."""
+    variant = f"\t{specialty.title()}  "
+    rule = get_rule(clinic, "Demo Plan A", specialty)
+    assert rule is not None and get_rule(clinic, "Demo Plan A", variant) == rule
+    assert resolve_rule(clinic, "demo plan a", variant) is None
+    assert resolve_rule(clinic, "Demo Plan A", specialty + "s") is None
+
+
 def test_matrix(clinic: Connection) -> None:
     """Check every rule in general practice, dermatology and cardiology order."""
     expected = {

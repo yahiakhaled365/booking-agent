@@ -143,15 +143,19 @@ def test_wrong_host(service: str, wrong_host: str) -> None:
     assert asyncio.run(request()) == 421
 
 
-def test_coverage_routing(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("specialty", ["dermatology", "Dermatology", "  DERMATOLOGY\t"])
+def test_coverage_routing(clinic: Connection, monkeypatch: pytest.MonkeyPatch, specialty: str) -> None:
     """Exercise real handlers and verify excluded plans use the current cash price."""
     transport = Mock(wraps=mcp_client.streamable_http_client)
     monkeypatch.setattr(mcp_client, "streamable_http_client", transport)
-    args = {"plan": "Demo Plan A", "specialty": "dermatology"}
+    args = {"plan": "Demo Plan A", "specialty": specialty}
     assert tools.run_tool("check_coverage", args, 1)["data"] == {
         "covered": True, "estimated_cost_cents": 2500, "referral_required": True,
     }
     transport.assert_called_once_with(os.environ["COVERAGE_MCP_URL"])
+    for invalid in ({"specialty": "dermatolog"}, {"plan": "Unknown"}):
+        result = tools.run_tool("check_coverage", {**args, **invalid}, 1)
+        assert result["error"]["code"] == "COVERAGE_UNKNOWN"
     clinic.execute("UPDATE coverage_rules SET patient_cost_cents=12345 WHERE plan='Self-pay'")
     clinic.commit()
     args["plan"] = "Demo Plan B"
