@@ -368,7 +368,6 @@ def test_agent(full: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch) -> 
         call("join_waitlist", doctor_name="First", date=DAY.isoformat()), call(""),
         call("get_my_waitlist"), call(""), call("leave_waitlist", entry_id=1), call(""),
     ])
-    monkeypatch.setattr(agent, "history", {})
     monkeypatch.setattr(llm, "complete", fake)
     for message in ("Join First on December 21", "Show my offers", "Leave entry 1"):
         result = agent.run_agent(1, "test", message, "fake")

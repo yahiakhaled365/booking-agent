@@ -117,7 +117,6 @@ def test_agent_unavailable(clinic: Connection, monkeypatch: pytest.MonkeyPatch,
         return {"reply": "" if calls else "Unavailable", "usage": {}, "latency_ms": 1, "tool_calls": calls}
 
     fake = Mock(side_effect=[turn(1), turn(2 if twice else 0)])
-    monkeypatch.setattr(agent, "history", {})
     monkeypatch.setattr(llm, "complete", fake)
     monkeypatch.setattr(mcp_client, "streamable_http_client", Mock(side_effect=ConnectionError))
     result = agent.run_agent(1, "test", "Find a slot", "fake")

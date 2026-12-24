@@ -98,7 +98,6 @@ def test_expiry_and_startup(clinic: Connection, monkeypatch: pytest.MonkeyPatch)
 
 def fake_save(monkeypatch: pytest.MonkeyPatch, value: str) -> Mock:
     """Simulate one preference request followed by a final model response."""
-    monkeypatch.setattr(agent, "history", {})
     args = {"key": "preferred_weekday", "value": value}
     function = {"name": "save_preference", "arguments": json.dumps(args)}
     call = {"id": "one", "type": "function", "function": function}

@@ -14,13 +14,13 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 from unittest.mock import patch
 
-from app import agent, coverage, llm, main, mcp_client, tools, usage
+from app import agent, coverage, llm, main, mcp_client, specialists, tools, usage
 from evals.live import Limits, evidence
 from evals.case_schema import ROOT, Case, Inputs, check_unique, load_cases, require, validate_baseline
 from evals.fixtures import Clinic, before_decision, compete, isolated, snapshot
 from evals.scoring import MUTATIONS, Record, ratio, score
 
-VERSION = "9C.1"
+VERSION = "10.1"
 RUNS = ROOT / "results/runs"
 Chat = Callable[[main.ChatRequest], Record]
 
@@ -94,7 +94,16 @@ def observe(log: Record, patient: int, phase: str) -> Iterator[None]:
 def read_trace(log: Record, response: Record, turn: int) -> None:
     """Retain each model request, including requests skipped by early interception."""
     results = iter(log.pop("results"))
+    log["routes"].append({"turn": turn, "reason": response.get("routing"), "steps": []})
+    previous = None
     for step in response["trace"]:
+        role = step["specialist"]
+        log["routes"][-1]["steps"].append({"specialist": role, "reason": step["routing"]})
+        if previous and previous != role:
+            log["handoffs"].append({"turn": turn, "from": previous, "to": role})
+        previous = role
+        log["model_steps"][role] += 1
+        log["provider_requests"][role] += step["provider_requests"]
         for request in step["tool_calls"]:
             fn = request["function"]
             result = next(results, {})
@@ -106,7 +115,7 @@ def read_trace(log: Record, response: Record, turn: int) -> None:
                 log["executed"].append(fn["name"])
             log["calls"].append({"turn": turn, "tool": fn["name"], "args": parse_args(fn["arguments"]),
                                  "status": status if result else "unhandled", "error": error,
-                                 "result": result})
+                                 "result": result, "specialist": role})
     log["steps"].append(len(response["trace"]))
     log["stops"].append(response["stop_reason"])
     log["replies"].append(response["reply"])
@@ -203,6 +212,8 @@ def execute(clinic: Clinic, inputs: Inputs, steps: list[Any] | None, chat: Chat 
     """Adapt a real chat entry point to the common scoring evidence format."""
     log: Record = {k: [] for k in ("calls", "stops", "steps", "validations", "executed", "errors",
                                   "replies", "proposals", "mcp_attempts")}
+    log.update(architecture=agent.ARCHITECTURE, routes=[], handoffs=[], model_steps=Counter(),
+               provider_requests=Counter())
     log["initial"] = snapshot(clinic)
     start = time.perf_counter()
     if steps is None and usage.active.get() is None:
@@ -210,6 +221,7 @@ def execute(clinic: Clinic, inputs: Inputs, steps: list[Any] | None, chat: Chat 
     with nullcontext() if steps is None else patch.object(llm, "complete", scripted(steps, clinic.refs)):
         conversation(clinic, inputs, chat, log)
     log["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 3)
+    log["handoff_count"] = len(log["handoffs"])
     decision_evidence(clinic, inputs, log)
     log["final"] = snapshot(clinic)
     external = inputs.initial.offer if inputs.between else None
@@ -300,7 +312,10 @@ def manifest(cases: list[Case], mode: str, repetitions: int, scripts: Record) ->
     files = [*ROOT.glob("*.py"), *(base / "app").rglob("*.py"), *(base / "app").glob("*.sql"),
              *(base / "data/faq").glob("*.md"), base / "requirements.txt"]
     source = {str(p.relative_to(base)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-    return {"version": VERSION, "architecture": "single", "mode": mode, "prompt": agent.VERSION,
+    roles = {role: digest([specialists.SHARED, instruction, specialists.TOOLS[role]])
+             for role, instruction in specialists.INSTRUCTIONS.items()} if agent.ARCHITECTURE == "multi" else {}
+    return {"version": VERSION, "architecture": agent.ARCHITECTURE, "specialists": roles,
+            "mode": mode, "prompt": agent.VERSION,
             "prompt_hash": digest(agent.PROMPT), "source": digest(source), "git": revision(),
             "dataset": digest([case.model_dump() for case in cases]), "scripts": digest(scripts),
             "repetitions": repetitions, "cases": [c.id for c in cases],

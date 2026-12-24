@@ -553,3 +553,48 @@ for model in sorted({c["model"] for c in e["campaigns"].values()}):
         print(key, n, d, n / d if d else None)
 '@ | python -B -
 ```
+
+## Phase 10 architecture comparison
+
+The runner reads `AGENT_ARCHITECTURE` on process startup. Use separate
+processes and result names. Pass `-e AGENT_ARCHITECTURE=single` or
+`-e AGENT_ARCHITECTURE=multi` before the Compose service name. The default
+is single. Select the same explicit `PROMPT_VERSION` (v6 or v7) in each
+pair. Both modes use the same stored history, real application loop,
+approval decisions, clinic fixtures, MCP adapters, usage ledger and scorer.
+Fixture setup inserts the declared session into the isolated schema.
+Cleanup drops that schema even after an exception.
+
+Manifest version 10.1 records the architecture, base prompt hash, source
+hash and per-role hashes of the shared instructions, role text and allowed
+tools. Dynamic stage directions are covered by the source hash. Recovery
+rejects incompatible manifests. Keep previous results in their own runs.
+In each observed record inspect routes by turn, ordered handoffs,
+handoff_count, and the specialist on each call. model_steps counts model
+decisions per role including scripted steps. provider_requests counts
+actual dispatch attempts including retries, zero for scripts. Keep these
+separate from tool requests. Cross-turn topic changes start new routes.
+Handoffs count within-turn specialist transitions only. Use the ledger for
+total cost and unresolved attempts.
+
+For the Phase 14 ablation, hold revision, model, RPM, generation settings,
+base prompt, dataset selection, injected events and repetition count fixed.
+Use fresh isolated samples and matched campaign ceilings. Alternate run
+order to limit time-dependent provider effects. Compare paired outcomes,
+micro tool metrics, safety, escalation, unresolved criteria, requests,
+tokens, latency, spend and coverage. Report incomplete campaigns separately.
+Do not combine held-out observations with development or training inputs.
+This experiment measures routing, role instructions and schema restriction
+together. It cannot isolate each component's individual effect.
+No live architectural advantage has been measured.
+
+The offline checkpoint below uses independently scripted model decisions,
+real application tools and isolated PostgreSQL. It never sends provider
+traffic. Run from the project root with the Compose database available.
+
+```powershell
+docker compose run --rm --no-deps --pull never -T `
+  -e AGENT_ARCHITECTURE=multi -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 `
+  -v "${PWD}/app:/app/app:ro" -v "${PWD}/tests:/app/tests:ro" -v "${PWD}/evals:/app/evals:ro" `
+  api python -B -m pytest -p no:cacheprovider -v tests/test_specialists.py tests/test_eval_runner.py::test_matched_execution
+```

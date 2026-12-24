@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 from psycopg import Connection
 
-from app import agent, llm
+from app import llm
 from app.main import ChatRequest, chat, escalations
 
 
@@ -13,7 +13,6 @@ def model(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Keep model calls local and isolate chat history and database records."""
     fake = Mock()
     monkeypatch.setattr(llm, "complete", fake)
-    monkeypatch.setattr(agent, "history", {})
     return fake
 
 

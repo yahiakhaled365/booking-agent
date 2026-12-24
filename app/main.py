@@ -11,6 +11,7 @@ from app.db import connect
 from app.escalation import open_escalations
 from app.memory import sync_faq
 from app.memory.preferences import delete_expired
+from app.memory import sessions
 from app.seed import initialize, top_up_slots
 
 
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with connect() as connection:
         initialize(connection)
         delete_expired(connection)
+        sessions.cleanup(connection)
         top_up_slots(connection)
         sync_faq(connection)
     yield

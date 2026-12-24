@@ -14,9 +14,8 @@ from app.seed import initialize
 
 
 @pytest.fixture
-def visits(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+def visits(clinic: Connection) -> dict[str, int]:
     """Give two patients confirmed dermatology visits and add a second dermatologist."""
-    monkeypatch.setattr(agent, "history", {})
     rows = clinic.execute(
         "SELECT s.id FROM slots s JOIN doctors d ON d.id=s.doctor_id "
         "WHERE d.specialty='dermatology' AND s.status='free' ORDER BY s.id LIMIT 3"

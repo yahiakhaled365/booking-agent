@@ -11,6 +11,7 @@ import pytest
 
 from app import agent, clock, coverage, llm, mcp_client
 from app.db import connect
+from app.memory import sessions
 from evals import fixtures, runner
 from evals.case_schema import NOW, Case
 from evals.scoring import Record, ratio
@@ -80,7 +81,11 @@ def test_all_initial_states(cases: dict[str, Case]) -> None:
             db = clinic.db
             snap = fixtures.snapshot(clinic)
             assert clock.clinic_now() == NOW
-            assert agent.history[inputs.session][0] == clinic.patient
+            assert db.execute("SELECT patient_id FROM chat_sessions WHERE session_id=%s",
+                              (inputs.session,)).fetchone() == (clinic.patient,)
+            assert sessions.load(db, inputs.session, clinic.patient).messages == [
+                {"role": role, "content": pair[role]} for pair in state.history
+                for role in ("user", "assistant")][-12:]
             assert snap["preference"] == state.preference
             assert "inconsistent" not in snap["slots"].values()
             assert db.execute("SELECT insurance FROM patients WHERE id=%s",
@@ -130,20 +135,45 @@ def test_scripted(cases: dict[str, Case], case_id: str) -> None:
         assert log["proposal"] is None and "REFERRAL_REQUIRED" in log["errors"]
 
 
+@pytest.mark.parametrize("mode", ["single", "multi"])
+@pytest.mark.parametrize("case_id", ["BKG-001", "MOV-001"])
+def test_matched_execution(mode: str, case_id: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise identical scripted requests, decisions and state checks in both modes."""
+    monkeypatch.setattr(agent, "ARCHITECTURE", mode)
+    case, = runner.select("dev", None, [case_id], None)
+    steps = SCRIPTS[case_id]
+    if case_id == "MOV-001":
+        steps = [VISITS, steps[3], PROFILE, SKIN, steps[-1]]
+    row = runner.evaluate(case, 1, "scripted", {case_id: steps})
+    assert row["status"] == "scored" and not row["score"]["failures"]
+    observed = row["observed"]
+    assert observed["architecture"] == mode and observed["authorized"]
+    assert observed["checks"] == ["proposal", "execution"]
+    assert observed["decision"] == "approved" and observed["execution"] == "succeeded"
+    assert observed["handoff_count"] == (2 if mode == "multi" else 0)
+    assert sum(observed["provider_requests"].values()) == 0
+    if mode == "multi":
+        assert [x["to"] for x in observed["handoffs"]] == ["coverage", "scheduling"]
+        assert observed["model_steps"] == {"scheduling": len(steps) - 2, "coverage": 2}
+    else:
+        assert observed["model_steps"] == {"single": len(steps)}
+
+
 def test_environment_restored(cases: dict[str, Case]) -> None:
     """Restore real functions, history and environment after a failing evaluation."""
-    previous = (agent.history, clock.clinic_now, mcp_client.streamable_http_client, agent.handle_call,
+    previous = (clock.clinic_now, mcp_client.streamable_http_client, agent.handle_call,
                 coverage.validate_booking, llm.complete, llm.OpenAI, mcp_client.request)
     env = dict(os.environ)
     inputs = cases["BKG-001"].inputs
     with pytest.raises(RuntimeError, match="injected"):
         with fixtures.isolated(inputs) as clinic:
             name, = clinic.db.execute("SELECT current_schema()").fetchone()
-            assert agent.history is not previous[0]
+            assert name.startswith("eval_")
+            assert clinic.db.execute("SELECT count(*) FROM chat_sessions").fetchone() == (1,)
             with runner.observe({"mcp_attempts": []}, clinic.patient, "proposal"):
                 raise RuntimeError("injected")
     assert env == dict(os.environ)
-    current = (agent.history, clock.clinic_now, mcp_client.streamable_http_client, agent.handle_call,
+    current = (clock.clinic_now, mcp_client.streamable_http_client, agent.handle_call,
                coverage.validate_booking, llm.complete, llm.OpenAI, mcp_client.request)
     assert all(a is b for a, b in zip(previous, current, strict=True))
     with connect() as db:

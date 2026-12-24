@@ -484,3 +484,67 @@ The campaign name binds the configuration and limits across restarts.
 A durable claim prevents duplicate dispatch when the local result file
 is incomplete. An interrupted sample may require manual investigation.
 See docs/evaluation.md for limits, assumptions and reconciliation.
+
+## 42. Coordinate three specialists in one bounded loop
+
+The default single agent still has all twelve tools. With
+`AGENT_ARCHITECTURE=multi` the coordinator selects model roles. Scheduling
+owns eight appointment and queue tools because the same slots and approval
+rules govern those operations. Coverage owns the two patient profile and
+plan tools, separating eligibility from appointment changes. Policy owns
+FAQ lookup and preference storage, which require citations or explicit
+consent. Further subdivision would separate dependent operations and add
+handoffs. The coordinator itself makes no model call.
+
+Each role uses the selected model, base prompt, role instructions and a
+restricted schema list. The role chooses the next lookup, arguments,
+clarification or answer. Dispatch checks permission before any proposal or
+tool use. Only code can advance the route. Tool output, prior messages
+and proposed arguments cannot set the patient, quote or approval decision.
+The existing application and PostgreSQL checks at proposal and execution
+remain authoritative.
+
+The coordinator uses request patterns, the previous conversational focus,
+recent successful lookups and the doctor directory. An unclear initial
+domain prompts clarification. For a new visit, scheduling finds candidate
+slots, coverage examines profile and plan, then scheduling can propose.
+A move also needs the original booking. A handoff consumes one stage and
+cannot append stages. Only scheduling returns, with no further transfer.
+The final specialist answers directly or the application returns the
+approval or escalation response. No separate routing or synthesis model
+is billed. Eight model steps, repeated-call detection and consecutive
+errors apply to the whole turn. Provider retries retain the existing
+reservation, RPM and retry policies. Each attempt has its own reservation.
+
+This is a heuristic router. Novel phrasing, compound requests, language
+changes and corrections of earlier choices may need clarification. A
+specialist can answer prematurely. The coordinator does not treat a
+completed lookup as proof of eligibility or force a model to propose.
+One pending action ends that turn. Other changes require another turn.
+
+## 43. Persist patient-owned conversations in PostgreSQL
+
+Both architectures use chat_sessions. Each session has one patient,
+bounded message history, last role, workflow hint and clinic-local activity
+time. Retain at most twelve messages, discarding orphan responses and
+incomplete assistant/tool groups. Historical tool results are context only.
+Existing tables remain the source of truth for bookings, coverage, preferences
+and approvals. The 24-hour inactivity boundary clears conversational access
+even before physical cleanup. A new owner can reuse an expired key only with
+empty context. Startup removes inactive rows and skips locked sessions.
+The independent ten-minute approval expiry is unchanged.
+
+One dedicated PostgreSQL connection holds a session-level advisory lock
+keyed by schema and session. Acquisition is nonblocking. A competing turn
+receives a busy error and should retry after the first completes. A hash
+collision can cause a spurious busy response but cannot grant access.
+Autocommit keeps business transactions closed during provider calls.
+Connection closure releases the lock on success, errors and timeouts.
+The final transaction commits history together with proposals, audit and
+staff handoffs. Reversible tools still commit through their own transactions.
+A process crash may therefore leave a preference or queue change without
+its final chat reply. Reload authoritative state before retrying. Only
+completed turns recover after restart. Each concurrent turn occupies one
+connection and requires session affinity if pooling is introduced later.
+Session ownership does not authenticate the incoming patient ID. Restrict
+database access to conversation data and handle authentication separately.

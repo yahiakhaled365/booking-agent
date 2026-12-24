@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from psycopg import Connection
 
-from app import agent, clock, llm, tools
+from app import clock, llm, tools
 from app.main import ChatRequest, Decision, approve, chat, reject
 
 
@@ -20,7 +20,6 @@ def proposal(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> Iterator[in
     fake = Mock(return_value={"reply": "", "usage": {}, "latency_ms": 1,
                               "tool_calls": [{"id": "a", "type": "function", "function": function}]})
     monkeypatch.setattr(llm, "complete", fake)
-    monkeypatch.setattr(agent, "history", {})
     result = chat(ChatRequest(patient_id=1, session_id="test", message="Book it"))
     fake.assert_called_once()
     fake.reset_mock()
@@ -109,7 +108,6 @@ def dermatology_chat(clinic: Connection, monkeypatch: pytest.MonkeyPatch,
              "tool_calls": [{"type": "function", "id": "a", "function": function}]}
     fake = Mock(side_effect=[first, {**first, "reply": "Referral needed", "tool_calls": []}])
     monkeypatch.setattr(llm, "complete", fake)
-    monkeypatch.setattr(agent, "history", {})
     result = chat(ChatRequest(patient_id=patient, session_id="skin", message="Book it"))
     if patient in (13, 17):
         assert fake.call_count == 2

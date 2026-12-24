@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from psycopg import Connection
 
-from app import clock, escalation, llm, tools
+from app import clock, escalation, llm, specialists, tools
+from app.memory import sessions
 from app.memory.preferences import prompt_block
 
 MAX_STEPS = 8
@@ -14,16 +16,23 @@ VERSION = os.getenv("PROMPT_VERSION", "v6")
 if VERSION not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
     raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4, v5, v6 or v7")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
-history: dict[str, tuple[int, list[llm.Message]]] = {}
+ARCHITECTURE = os.getenv("AGENT_ARCHITECTURE", "single")
+if ARCHITECTURE not in ("single", "multi"):
+    raise ValueError("AGENT_ARCHITECTURE must be single or multi")
 
 
-def context(messages: list[llm.Message], patient_id: int) -> list[llm.Message]:
+def context(messages: list[llm.Message], patient_id: int, route: specialists.Route) -> list[llm.Message]:
     """Trim history without sending orphaned tool responses."""
-    recent = messages[-12:]
-    while recent and recent[0]["role"] == "tool":
-        recent.pop(0)
+    relevant = None
+    if route.role != "single":
+        relevant = set(specialists.TOOLS[route.role])
+        if route.role == "coverage":
+            relevant.update(("get_my_bookings", "check_availability"))
+        if route.role == "scheduling" and route.workflow in ("book", "move"):
+            relevant.update(specialists.TOOLS["coverage"])
+    recent = sessions.recent(messages, relevant)
     now = clock.clinic_now().strftime("%A %Y-%m-%d %H:%M")
-    system = PROMPT.format(now=now) + prompt_block(patient_id)
+    system = PROMPT.format(now=now) + route.instructions() + prompt_block(patient_id)
     return [{"role": "system", "content": system}, *recent]
 
 
@@ -54,7 +63,8 @@ def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Mess
     return {"stop_reason": "pending_approval", "pending_action": action, "reply": reply}
 
 
-def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[str]) -> llm.Message:
+def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[str],
+                role: str = "single") -> llm.Message:
     """Validate proposals without ever running a write tool."""
     name = call["function"]["name"]
     raw = call["function"]["arguments"]
@@ -66,6 +76,8 @@ def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[s
     if key in seen:
         return {"stop_reason": "loop_detected", "reply": "Stopped a repeated tool request."}
     seen.add(key)
+    if role != "single" and name not in specialists.TOOLS[role]:
+        return tools.ops.error("TOOL_FORBIDDEN", "Tool outside the assigned specialist's scope.")
     if name in tools.WRITE_ACTIONS:
         return prepare_action(name, args, patient_id)
     return tools.run_tool(name, raw, patient_id, session_id=session_id)
@@ -82,61 +94,95 @@ def summarize(call: llm.Message, result: llm.Message) -> llm.Message:
             "outcome": outcome, "error": result.get("error", {}).get("code")}
 
 
-def run_steps(messages: list[llm.Message], patient_id: int, session_id: str,
-              model: str, trace: list[llm.Message]) -> llm.Message:
-    """Alternate between the model and read tools for at most eight calls."""
+def model_step(messages: list[llm.Message], patient: int, session: str, model: str,
+               trace: list[llm.Message], route: specialists.Route) -> llm.Message:
+    """Scope tool exposure and count all provider attempts, even on a failed step."""
+    step: llm.Message = {"specialist": route.role, "routing": route.reason,
+                         "provider_requests": 0, "tool_calls": [], "summary": []}
+    trace.append(step)
+    token = llm.current_step.set(step)
+    try:
+        response = llm.complete(context(messages, patient, route), model, session)
+    finally:
+        llm.current_step.reset(token)
+    step.update(usage=response["usage"], latency_ms=response["latency_ms"],
+                tool_calls=response["tool_calls"])
+    return response
+
+
+def run_steps(messages: list[llm.Message], patient_id: int, session_id: str, model: str,
+              trace: list[llm.Message], route: specialists.Route) -> llm.Message:
+    """Share one loop guard, failure streak and model budget across all roles."""
     seen: set[str] = set()
     consecutive = 0
     for _ in range(MAX_STEPS):
-        response = llm.complete(context(messages, patient_id), model, session_id)
+        response = model_step(messages, patient_id, session_id, model, trace, route)
         calls = response["tool_calls"]
-        trace.append({"usage": response["usage"], "latency_ms": response["latency_ms"],
-                      "tool_calls": calls, "summary": []})
         if not calls:
             if not response["reply"].strip():
                 return {"stop_reason": "error", "reply": "The model returned no answer."}
             return {"stop_reason": "final", "reply": response["reply"]}
         messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
         for call in calls:
-            result = handle_call(call, patient_id, session_id, seen)
+            name = call["function"]["name"]
+            result = handle_call(call, patient_id, session_id, seen, trace[-1]["specialist"])
             trace[-1]["summary"].append(summarize(call, result))
             if "stop_reason" in result:
                 return result
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)[:1500]})
-            if (call["function"]["name"] in tools.QUOTED_ACTIONS
-                    and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN"):
+            if name in tools.QUOTED_ACTIONS and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN":
                 return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
             consecutive = 0 if result["ok"] else consecutive + 1
             if consecutive == 2:
                 return {"stop_reason": "consecutive_tool_errors",
                         "reply": "Two tool requests failed. Staff review is needed."}
+            if result["ok"] and route.role == trace[-1]["specialist"]:
+                route.advance(name, result["data"])
     return {"stop_reason": "step_limit", "reply": "Step limit reached. Please narrow your request."}
 
 
-def run_agent(patient_id: int, session_id: str, user_message: str, model: str) -> dict[str, Any]:
-    """Keep completed turns in memory and isolate sessions by patient."""
+def respond(messages: list[llm.Message], patient: int, session: str, model: str,
+            trace: list[llm.Message], route: specialists.Route) -> llm.Message:
+    """Handle emergencies and unresolved routing without any provider call."""
+    if escalation.emergency(messages[-1]["content"]):
+        return {"stop_reason": "emergency", "reply": escalation.EMERGENCY_REPLY}
+    if not route.stages:
+        return {"stop_reason": "clarification",
+                "reply": "Do you need help with appointments, insurance, or clinic information?"}
+    return run_steps(messages, patient, session, model, trace, route)
+
+
+def complete_turn(db: Connection, prior: sessions.State, patient: int, session: str,
+                  message: str, model: str) -> llm.Message:
+    """Commit history, proposals and audit together after the last model call."""
     trace: list[llm.Message] = []
-    owner, previous = history.setdefault(session_id, (patient_id, []))
-    user = {"role": "user", "content": user_message}
-    messages = [*previous, user]
+    messages = [*prior.messages, {"role": "user", "content": message}]
+    route = (specialists.route(db, message, prior) if ARCHITECTURE == "multi"
+             else specialists.Route(["single"], "", "single agent"))
+    initial = route.reason
     try:
-        if owner != patient_id:
-            raise RuntimeError("Session belongs to another patient.")
-        if escalation.emergency(user_message):
-            result = {"stop_reason": "emergency", "reply": escalation.EMERGENCY_REPLY}
-        else:
-            result = run_steps(messages, patient_id, session_id, model, trace)
+        result = respond(messages, patient, session, model, trace, route)
     except RuntimeError as exc:
         result = {"stop_reason": "error", "reply": str(exc)}
     except Exception:
         result = {"stop_reason": "error", "reply": "Unable to process this request."}
-    result = {"trace": trace, "pending_action": None, **result}
-    if result["stop_reason"] != "error":
-        if result["stop_reason"] in ("pending_approval", "loop_detected"):
-            messages.pop()  # A blocked call has no corresponding tool response.
-        messages.append({"role": "assistant", "content": result["reply"]})
-    escalation.record_turn(session_id, patient_id, messages, result)
-    if result["stop_reason"] != "error":
-        previous[:] = messages[-12:]
+    result = {"trace": trace, "architecture": ARCHITECTURE, "routing": initial,
+              "pending_action": None, **result}
+    messages.append({"role": "assistant", "content": result["reply"]})
+    with db.transaction():
+        escalation.record_turn(db, session, patient, messages, result)
+        if result["stop_reason"] != "error":
+            role = trace[-1]["specialist"] if trace else ""
+            task = route.workflow if result["stop_reason"] == "final" else ""
+            sessions.save(db, session, patient, sessions.State(messages, role, task))
     return result
+
+
+def run_agent(patient_id: int, session_id: str, user_message: str, model: str) -> llm.Message:
+    """Serialize turns per patient-owned session without a long SQL transaction."""
+    try:
+        with sessions.turn(session_id, patient_id) as (db, prior):
+            return complete_turn(db, prior, patient_id, session_id, user_message, model)
+    except RuntimeError as exc:
+        return {"stop_reason": "error", "reply": str(exc), "pending_action": None, "trace": []}

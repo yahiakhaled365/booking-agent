@@ -13,7 +13,7 @@ from evals import runner
 
 
 def test_prompt_versions(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Load real prompt files without resetting the agent's process-wide history."""
+    """Load real prompt files without changing the active module."""
     monkeypatch.delenv("PROMPT_VERSION", raising=False)
     assert runpy.run_path(agent.__file__)["VERSION"] == "v6"
     cases = runner.select("dev", None, ["AVL-001"], None)
@@ -43,7 +43,6 @@ def test_prompt_versions(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
 def fake(monkeypatch: pytest.MonkeyPatch, clinic: Connection) -> Mock:
     """Replace both external boundaries before exercising the agent."""
     client = Mock()
-    monkeypatch.setattr(agent, "history", {})
     monkeypatch.setattr(llm, "complete", client)
     monkeypatch.setattr(tools, "run_tool", Mock(return_value={"ok": True, "data": "x" * 2000}))
     return client
@@ -134,7 +133,6 @@ def test_profile_to_proposal(clinic: Connection, monkeypatch: pytest.MonkeyPatch
         answer("check_coverage", plan="Demo Plan A", specialty="dermatology"),
         answer("book_slot", slot_id=slot),
     ])
-    monkeypatch.setattr(agent, "history", {})
     monkeypatch.setattr(llm, "complete", fake)
     result = agent.run_agent(1, "profile", "Book dermatology", "fake")
     messages = fake.call_args.args[0]

@@ -13,6 +13,16 @@ CREATE TABLE IF NOT EXISTS patients (
     insurance text NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    session_id text PRIMARY KEY,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    messages jsonb NOT NULL CHECK (jsonb_array_length(messages) <= 12),
+    specialist text NOT NULL,
+    workflow text NOT NULL,
+    updated_at timestamp NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_sessions_updated ON chat_sessions(updated_at);
+
 CREATE TABLE IF NOT EXISTS coverage_rules (
     plan text NOT NULL,
     specialty text NOT NULL,

@@ -13,7 +13,7 @@ from psycopg import Connection, sql
 
 from app import actions, agent, clock, llm, mcp_client, mcp_server, memory, seed
 from app.db import connect
-from app.memory import preferences
+from app.memory import preferences, sessions
 from evals.case_schema import NOW, SECOND, Inputs, bindings, directory, require
 
 URLS = {"MCP_URL": "http://mcp:8001/mcp", "COVERAGE_MCP_URL": "http://coverage:8002/mcp"}
@@ -47,7 +47,6 @@ def isolated(inputs: Inputs, *, live: bool = False) -> Iterator[Clinic]:
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, PGOPTIONS=f"-c search_path={name}", **URLS))
         stack.enter_context(patch.object(clock, "clinic_now", lambda: NOW))
-        stack.enter_context(patch.object(agent, "history", {}))
         if not live:
             stack.enter_context(patch.object(llm, "OpenAI", side_effect=RuntimeError("Offline only")))
             stack.enter_context(patch.object(llm, "complete", side_effect=RuntimeError("No script")))
@@ -88,7 +87,7 @@ def prepare(db: Connection, inputs: Inputs) -> Clinic:
     require(refs.keys() == bindings(inputs).keys(), "Fixture references differ from calendar")
     history = [{"role": role, "content": pair[role]} for pair in inputs.initial.history
                for role in ("user", "assistant")]
-    agent.history[inputs.session] = (clinic.patient, history)
+    sessions.save(db, inputs.session, clinic.patient, sessions.State(history))
     return clinic
 
 

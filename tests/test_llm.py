@@ -14,7 +14,7 @@ from openai import APIStatusError
 from openai.types.chat import ChatCompletion
 from psycopg import sql
 
-from app import llm, usage
+from app import agent, llm, usage
 from app.db import connect
 from app.seed import initialize
 from evals import runner
@@ -211,6 +211,25 @@ def test_campaign_limits(create: Mock) -> None:
         with pytest.raises(RuntimeError, match="CAMPAIGN"):
             llm.complete([], MAIN, "s")
     assert create.call_count == 2
+
+
+def test_specialist_budget(create: Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One shared campaign includes all specialists and retries without extra billing."""
+    monkeypatch.setattr(agent, "ARCHITECTURE", "multi")
+    cases = runner.select("dev", None, ["BKG-001"], None)
+    limits = Limits("main", Decimal(".5"), 3, 200, 1)
+    response = reply()
+    fn = {"name": "check_availability", "arguments": '{"limit":1}'}
+    response.choices[0].message.tool_calls = [
+        Mock(model_dump=Mock(return_value={"type": "function", "id": "a", "function": fn}))]
+    create.side_effect = [response, failure(429, "requests per minute"), reply()]
+    row, = runner.run(cases, "live", 1, {}, tmp_path / "roles.jsonl", limits)
+    assert row["requests"] == 3 and row["retries"] == 1
+    assert row["observed"]["provider_requests"] == {"scheduling": 1, "coverage": 2}
+    assert row["observed"]["model_steps"] == {"scheduling": 1, "coverage": 1}
+    assert [len(call.kwargs["tools"]) for call in create.call_args_list] == [8, 2, 2]
+    with usage.ledger() as db:
+        assert db.execute("SELECT requests,spent FROM balance").fetchone() == (3, Decimal(".000085"))
 
 
 def test_live_disabled(create: Mock, tmp_path: Path) -> None:

@@ -1,11 +1,13 @@
 import re
 from typing import Any
 
+from psycopg import Connection
 from psycopg.rows import dict_row
 
 from app.tools import QUOTED_ACTIONS
 from app.actions import audit, handoff, propose
 from app.db import connect
+from app.memory import sessions
 
 FULL_SCORE = 100
 ERROR_PENALTY = 25
@@ -51,7 +53,7 @@ def confidence(stop: str, steps: int, errors: int) -> tuple[int, list[str]]:
     return max(0, score), reasons
 
 
-def record_turn(session: str, patient: int, messages: list[dict[str, Any]],
+def record_turn(db: Connection, session: str, patient: int, messages: list[dict[str, Any]],
                 result: dict[str, Any]) -> None:
     """Audit the trace and save proposals or handoffs before returning to chat."""
     trace = result["trace"]
@@ -64,17 +66,16 @@ def record_turn(session: str, patient: int, messages: list[dict[str, Any]],
         reason = "low_confidence"
     result.update(confidence=score / FULL_SCORE, confidence_reasons=reasons,
                   escalated=bool(reason))
-    with connect() as db:
-        for call in calls:
-            audit(db, session, patient, "tool_call", call)
-        action = result["pending_action"]
-        if action:
-            action["id"] = propose(db, session, action)
-            if action["tool"] in QUOTED_ACTIONS:
-                action["estimated_cost_usd"] = action.pop("estimated_cost_cents") / 100
-        if reason:
-            context = {"messages": messages[-10:], "tool_calls": calls}
-            handoff(db, session, patient, reason, context)
+    for call in calls:
+        audit(db, session, patient, "tool_call", call)
+    action = result["pending_action"]
+    if action:
+        action["id"] = propose(db, session, action)
+        if action["tool"] in QUOTED_ACTIONS:
+            action["estimated_cost_usd"] = action.pop("estimated_cost_cents") / 100
+    if reason:
+        context = {"messages": sessions.recent(messages[-10:]), "tool_calls": calls}
+        handoff(db, session, patient, reason, context)
 
 
 def open_escalations() -> list[dict[str, Any]]:

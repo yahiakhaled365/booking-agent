@@ -2,23 +2,28 @@ import os
 import re
 import time
 from collections import defaultdict, deque
+from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
 from threading import Lock
 from typing import Any
 
 from openai import APIStatusError, DefaultHttpxClient, OpenAI
 
-from app import usage
+from app import specialists, usage
 from app.tools import tool_schemas
 
 Message = dict[str, Any]
 requests: dict[str, deque[float]] = defaultdict(deque)
 rate_lock = Lock()
+current_step: ContextVar[Message | None] = ContextVar("current_step", default=None)
 
 
 def chat_tools() -> list[Message]:
     """Keep provider-specific wrappers outside the booking tools."""
-    return [{"type": "function", "function": schema} for schema in tool_schemas()]
+    step = current_step.get()
+    allowed = specialists.TOOLS[step["specialist"]] if step and step["specialist"] != "single" else None
+    return [{"type": "function", "function": schema} for schema in tool_schemas()
+            if allowed is None or schema["name"] in allowed]
 
 
 def wait_for_turn(model: str, rpm: int) -> None:
@@ -92,6 +97,9 @@ def request(client: OpenAI, tier: str, params: Message) -> tuple[Any, int]:
     while True:
         wait_for_turn(model, rpm)
         attempt = usage.reserve(model, tier, params["max_completion_tokens"], retry)
+        step = current_step.get()
+        if step is not None:
+            step["provider_requests"] += 1
         try:
             return dispatch(client, params, attempt)
         except APIStatusError as exc:
