@@ -548,3 +548,29 @@ completed turns recover after restart. Each concurrent turn occupies one
 connection and requires session affinity if pooling is introduced later.
 Session ownership does not authenticate the incoming patient ID. Restrict
 database access to conversation data and handle authentication separately.
+
+## 44. Keep Harbor Clinic behind the API
+
+Streamlit uses HTTP for every read and decision. Only the backend needs
+database and provider credentials. On a fresh clinic the API initializes
+accounting once. A missing ledger on an existing clinic still blocks paid use.
+Demo selection issues a random credential bound to one synthetic patient
+and session. The server stores its digest. Anyone with demo access can
+choose an identity. Phase 13 needs real authentication, TLS and individual
+staff accounts. Until then a separate staff key protects escalation access.
+Closing a case stores a resolution and audit event without authority to
+execute patient actions. A shared key limits individual attribution.
+
+## 45. Apply autonomy at the point of mutation
+
+Assisted retains immediate preference and waitlist updates. Guided routes
+those changes through the existing pending action and decision mechanism.
+Both modes require review for booking, cancellation and the entire move.
+The review shows the stored quote and appointment details. A human decision
+and the execution result are displayed separately because validation may fail.
+
+The portal claims a request ID before agent execution to prevent replay on
+reruns. After an uncertain timeout, refresh state before submitting again.
+Dashboard reads and approval decisions require no inference. Show confidence
+as a workflow heuristic and expose only selected routing and error details
+to help patients decide when to seek assistance.

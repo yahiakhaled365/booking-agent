@@ -121,6 +121,35 @@ ALTER TABLE pending_actions
     ADD COLUMN IF NOT EXISTS referral_required boolean,
     ADD COLUMN IF NOT EXISTS execution_succeeded boolean;
 
+-- Guided mode reuses the existing decision, expiry and execution transaction.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid='pending_actions'::regclass
+                     AND conname='pending_actions_allowed_tool'
+                     AND pg_get_constraintdef(oid) LIKE '%save_preference%') THEN
+        ALTER TABLE pending_actions DROP CONSTRAINT IF EXISTS pending_actions_allowed_tool,
+            ADD CONSTRAINT pending_actions_allowed_tool CHECK (tool IN
+            ('book_slot','cancel_booking','reschedule_booking','save_preference','join_waitlist','leave_waitlist'));
+    END IF;
+END;
+$$;
+
+CREATE TABLE IF NOT EXISTS portal_sessions (
+    token_hash text PRIMARY KEY,
+    session_id text NOT NULL,
+    patient_id integer NOT NULL REFERENCES patients(id),
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
+);
+
+CREATE TABLE IF NOT EXISTS portal_requests (
+    session_id text NOT NULL,
+    request_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    feedback jsonb,
+    PRIMARY KEY (session_id, request_id)
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ts timestamptz NOT NULL DEFAULT clock_timestamp(),

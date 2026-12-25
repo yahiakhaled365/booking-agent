@@ -55,6 +55,7 @@ services:
       COVERAGE_MCP_URL: ${COVERAGE_MCP_URL:-http://coverage:8002/mcp}
       PROMPT_VERSION: ${PROMPT_VERSION:-v6}
       AGENT_ARCHITECTURE: ${AGENT_ARCHITECTURE:-single}
+      STAFF_ACCESS_KEY: ${STAFF_ACCESS_KEY:-}
       FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_BASE_URL: ${LLM_BASE_URL}
@@ -79,6 +80,26 @@ services:
       - ./evals/results:/app/evals/results
     ports:
       - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  ui:
+    build: ./ui
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${UI_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
 
 volumes:
   postgres_data:

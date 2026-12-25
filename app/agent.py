@@ -1,5 +1,6 @@
 import json
 import os
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -8,10 +9,13 @@ from pydantic import ValidationError
 from psycopg import Connection
 
 from app import clock, escalation, llm, specialists, tools
+from app.db import connect
 from app.memory import sessions
-from app.memory.preferences import prompt_block
+from app.memory.preferences import canonical_value, prompt_block
 
 MAX_STEPS = 8
+GUIDED = ContextVar("guided", default=False)
+REVERSIBLE = ("save_preference", "join_waitlist", "leave_waitlist")
 VERSION = os.getenv("PROMPT_VERSION", "v6")
 if VERSION not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
     raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4, v5, v6 or v7")
@@ -43,6 +47,15 @@ def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Mess
     except ValidationError:
         return tools.ops.error("INVALID_INPUT", "Invalid action arguments.")
     action = {"tool": name, "args": valid.model_dump(), "patient_id": patient_id}
+    if name in REVERSIBLE:
+        if name == "save_preference":
+            with connect() as db:
+                value = canonical_value(db, valid.key, valid.value)
+            if value is None:
+                return tools.ops.error("INVALID_INPUT", "Unsupported preference.")
+            action["args"]["value"] = value
+        return {"stop_reason": "pending_approval", "pending_action": action,
+                "reply": "Review this change before it is applied."}
     reply = "Approval required. No appointment has been changed."
     if name in tools.QUOTED_ACTIONS:
         if name == "reschedule_booking":
@@ -78,7 +91,7 @@ def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[s
     seen.add(key)
     if role != "single" and name not in specialists.TOOLS[role]:
         return tools.ops.error("TOOL_FORBIDDEN", "Tool outside the assigned specialist's scope.")
-    if name in tools.WRITE_ACTIONS:
+    if name in tools.WRITE_ACTIONS or (GUIDED.get() and name in REVERSIBLE):
         return prepare_action(name, args, patient_id)
     return tools.run_tool(name, raw, patient_id, session_id=session_id)
 
