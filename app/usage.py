@@ -11,6 +11,7 @@ from typing import Iterator, NamedTuple
 from psycopg import Connection, sql
 
 from app.db import connect
+from app import telemetry
 
 SCHEMA = "accounting"
 CONTEXT = 131072
@@ -150,6 +151,10 @@ def finish(attempt: int, ms: int, status: str, model: str | None = None,
         """, (status, model, prompt, output, ms, cost, attempt)).rowcount
         if changed != 1:
             raise RuntimeError("Reservation already reconciled")
+    if (fields := telemetry.current.get()) is not None:
+        fields["provider_ms"] = ms
+    if status == "settled":
+        telemetry.settled(expected, prompt, output, float(cost))
     if status == "uncertain":
         raise RuntimeError(f"ACCOUNTING_UNCERTAIN: inspect reservation {attempt} for {expected}")
 

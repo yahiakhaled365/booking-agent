@@ -11,6 +11,8 @@ Set private local database and provider values in the ignored .env file before s
 For staff access set STAFF_ACCESS_KEY to a random ASCII value from your password manager.
 The key is checked by FastAPI. Leaving it blank disables staff access. Do not share it with patients.
 Use only the simulated roster on a trusted local computer.
+Set a separate private GRAFANA_PASSWORD before the first start for access to
+[monitoring dashboards](monitoring.md). Grafana listens on localhost port 3000.
 
 ```powershell
 docker compose up --build -d --wait

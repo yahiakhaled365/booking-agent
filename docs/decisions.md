@@ -574,3 +574,29 @@ reruns. After an uncertain timeout, refresh state before submitting again.
 Dashboard reads and approval decisions require no inference. Show confidence
 as a workflow heuristic and expose only selected routing and error details
 to help patients decide when to seek assistance.
+
+## 46. Export only allowlisted clinic observations
+
+The API and both MCP processes send batched OTLP HTTP directly to Tempo
+and Loki. Prometheus scrapes internal listeners. Grafana reads all three
+sources. This keeps the local stack small and avoids collecting arbitrary
+container output. Each application process has one metrics registry and
+one worker. Multiple workers would require a different collection strategy.
+
+Instrument the orchestration loop and shared operations explicitly.
+Forward the trace parent only across the internal MCP exchange. A later
+human decision is a separate HTTP trace. The clinic audit remains the
+authoritative relationship between proposal, approval and execution.
+Do not export action IDs or conversation data to recreate that relationship.
+
+## 47. Separate observation from spending and evaluation
+
+Measure provider attempts inside the existing retry loop. Emit costs and
+tokens after settlement. Keep uncertain holds visible through a read-only
+balance sample. The ledger alone controls admission. A restart or exporter
+failure may lose observations without altering budget enforcement.
+
+Keep application, evaluation and simulation series separate. A global
+balance includes every real charge. The four alert rules and three dashboards
+are provisioned from source. Synthetic rule checks exercise thresholds
+independently of the later live stack demonstration. See [monitoring](monitoring.md).

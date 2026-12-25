@@ -1,6 +1,7 @@
 import os
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from openai.types.chat import ChatCompletion
 from psycopg import sql
 
 from app import agent, llm, usage
+from app import telemetry
 from app.db import connect
 from app.seed import initialize
 from evals import runner
@@ -72,6 +74,23 @@ def test_success_after_limit(create: Mock) -> None:
     llm.time.sleep.assert_called_once_with(3)
     with connect() as db:
         assert db.execute("SELECT cost FROM attempts WHERE status='settled'").fetchall() == [(Decimal("0.00000725"),)]
+
+
+def test_attempt_metrics(create: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry once, retaining both attempts but charging the measured tokens once."""
+    from opentelemetry.sdk.trace import TracerProvider
+
+    monkeypatch.setattr(telemetry, "tracer", TracerProvider().get_tracer("test"))
+    monkeypatch.setattr(telemetry, "traffic", ContextVar("test", default="evaluation"))
+    create.side_effect = [failure(429, "requests per minute"), reply()]
+    llm.complete([], MAIN, "a")
+    sample = telemetry.registry.get_sample_value
+    labels = {"traffic": "evaluation", "model": MAIN}
+    assert sample("clinic_retries_total", labels) == 1
+    assert sample("clinic_provider_seconds_count", labels) == 2
+    assert sample("clinic_tokens_total", dict(labels, direction="input")) == 100
+    assert sample("clinic_tokens_total", dict(labels, direction="output")) == 10
+    assert sample("clinic_cost_usd_total", labels) == pytest.approx(float(usage.price(MAIN, 100, 10)))
 
 
 def test_separate_model_limits(monkeypatch: pytest.MonkeyPatch) -> None:

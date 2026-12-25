@@ -9,7 +9,7 @@ from typing import Any
 
 from openai import APIStatusError, DefaultHttpxClient, OpenAI
 
-from app import specialists, usage
+from app import specialists, usage, telemetry
 from app.tools import tool_schemas
 
 Message = dict[str, Any]
@@ -101,7 +101,8 @@ def request(client: OpenAI, tier: str, params: Message) -> tuple[Any, int]:
         if step is not None:
             step["provider_requests"] += 1
         try:
-            return dispatch(client, params, attempt)
+            with telemetry.node("provider", model, retry=retry):
+                return dispatch(client, params, attempt)
         except APIStatusError as exc:
             if retry >= retry_limit(exc, model):
                 raise RuntimeError(f"LLM_ERROR: {model} returned HTTP {exc.status_code}.") from None
@@ -140,7 +141,8 @@ def complete(messages: list[Message], model: str, session_id: str) -> Message:
     with (DefaultHttpxClient(follow_redirects=False) as http,
           OpenAI(api_key=os.environ["LLM_API_KEY"], base_url=os.environ["LLM_BASE_URL"],
                  http_client=http, max_retries=0) as client):
-        response, ms = request(client, tier, params)
+        with telemetry.node("llm", model):
+            response, ms = request(client, tier, params)
     counts = token_counts(response.usage)
     message = response.choices[0].message
     calls = [call.model_dump(include={"id", "type", "function"}) for call in message.tool_calls or []]

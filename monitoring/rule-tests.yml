@@ -1,0 +1,31 @@
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - interval: 10s
+    input_series:
+      - series: 'clinic_events_total{operation="tool",traffic="simulation",outcome="error"}'
+        values: '0+2x10 20+0x30'
+      - series: 'clinic_events_total{operation="tool",traffic="simulation",outcome="ok"}'
+        values: '0+4x40'
+      - series: 'clinic_duration_seconds_bucket{operation="agent",traffic="simulation",le="10"}'
+        values: '0+0x10 1+1x29'
+      - series: 'clinic_duration_seconds_bucket{operation="agent",traffic="simulation",le="15"}'
+        values: '0+1x40'
+      - series: 'clinic_duration_seconds_bucket{operation="agent",traffic="simulation",le="+Inf"}'
+        values: '0+1x40'
+      - series: 'clinic_mcp_ready{service="coverage"}'
+        values: '0+0x10 1+0x29'
+      - series: 'clinic_budget_usd{part="remaining"}'
+        values: '0.5+0x10 4+0x29'
+      - series: 'clinic_budget_usd{part="ceiling"}'
+        values: '4+0x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="pending"})
+        eval_time: 20s
+        exp_samples: [{labels: '{}', value: 4}]
+      - expr: count(ALERTS{alertstate="firing"})
+        eval_time: 90s
+        exp_samples: [{labels: '{}', value: 4}]
+      - expr: ALERTS
+        eval_time: 5m
+        exp_samples: []

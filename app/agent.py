@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import ValidationError
 from psycopg import Connection
 
-from app import clock, escalation, llm, specialists, tools
+from app import telemetry, clock, escalation, llm, specialists, tools
 from app.db import connect
 from app.memory import sessions
 from app.memory.preferences import canonical_value, prompt_block
@@ -40,6 +40,7 @@ def context(messages: list[llm.Message], patient_id: int, route: specialists.Rou
     return [{"role": "system", "content": system}, *recent]
 
 
+@telemetry.observe("proposal_validation", "name")
 def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Message:
     """Validate an action and attach only application-generated financial fields."""
     try:
@@ -129,32 +130,39 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str, mod
     seen: set[str] = set()
     consecutive = 0
     for _ in range(MAX_STEPS):
-        response = model_step(messages, patient_id, session_id, model, trace, route)
-        calls = response["tool_calls"]
-        if not calls:
-            if not response["reply"].strip():
-                return {"stop_reason": "error", "reply": "The model returned no answer."}
-            return {"stop_reason": "final", "reply": response["reply"]}
-        messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
-        for call in calls:
-            name = call["function"]["name"]
-            result = handle_call(call, patient_id, session_id, seen, trace[-1]["specialist"])
-            trace[-1]["summary"].append(summarize(call, result))
-            if "stop_reason" in result:
-                return result
-            messages.append({"role": "tool", "tool_call_id": call["id"],
-                             "content": json.dumps(result, ensure_ascii=False)[:1500]})
-            if name in tools.QUOTED_ACTIONS and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN":
-                return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
-            consecutive = 0 if result["ok"] else consecutive + 1
-            if consecutive == 2:
-                return {"stop_reason": "consecutive_tool_errors",
-                        "reply": "Two tool requests failed. Staff review is needed."}
-            if result["ok"] and route.role == trace[-1]["specialist"]:
-                route.advance(name, result["data"])
+        if trace and route.role != trace[-1]["specialist"]:
+            with telemetry.node("handoff", route.role) as fields:
+                fields["previous"] = telemetry.target(trace[-1]["specialist"])
+        with telemetry.node("step", route.role):
+            response = model_step(messages, patient_id, session_id, model, trace, route)
+            calls = response["tool_calls"]
+            if not calls:
+                if not response["reply"].strip():
+                    return {"stop_reason": "error", "reply": "The model returned no answer."}
+                return {"stop_reason": "final", "reply": response["reply"]}
+            messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
+            for call in calls:
+                name = call["function"]["name"]
+                with telemetry.node("dispatch", name) as fields:
+                    result = handle_call(call, patient_id, session_id, seen, trace[-1]["specialist"])
+                    telemetry.outcome(fields, result)
+                trace[-1]["summary"].append(summarize(call, result))
+                if "stop_reason" in result:
+                    return result
+                messages.append({"role": "tool", "tool_call_id": call["id"],
+                                 "content": json.dumps(result, ensure_ascii=False)[:1500]})
+                if name in tools.QUOTED_ACTIONS and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN":
+                    return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
+                consecutive = 0 if result["ok"] else consecutive + 1
+                if consecutive == 2:
+                    return {"stop_reason": "consecutive_tool_errors",
+                            "reply": "Two tool requests failed. Staff review is needed."}
+                if result["ok"] and route.role == trace[-1]["specialist"]:
+                    route.advance(name, result["data"])
     return {"stop_reason": "step_limit", "reply": "Step limit reached. Please narrow your request."}
 
 
+@telemetry.observe("orchestrator")
 def respond(messages: list[llm.Message], patient: int, session: str, model: str,
             trace: list[llm.Message], route: specialists.Route) -> llm.Message:
     """Handle emergencies and unresolved routing without any provider call."""
@@ -171,8 +179,11 @@ def complete_turn(db: Connection, prior: sessions.State, patient: int, session: 
     """Commit history, proposals and audit together after the last model call."""
     trace: list[llm.Message] = []
     messages = [*prior.messages, {"role": "user", "content": message}]
-    route = (specialists.route(db, message, prior) if ARCHITECTURE == "multi"
-             else specialists.Route(["single"], "", "single agent"))
+    with telemetry.node("routing", ARCHITECTURE) as fields:
+        route = (specialists.route(db, message, prior) if ARCHITECTURE == "multi"
+                 else specialists.Route(["single"], "", "single agent"))
+        if route.stages:
+            fields["specialist"] = telemetry.target(route.role)
     initial = route.reason
     try:
         result = respond(messages, patient, session, model, trace, route)
@@ -193,6 +204,15 @@ def complete_turn(db: Connection, prior: sessions.State, patient: int, session: 
 
 
 def run_agent(patient_id: int, session_id: str, user_message: str, model: str) -> llm.Message:
+    """Observe one complete task without exporting conversation data."""
+    with telemetry.node("agent", ARCHITECTURE) as fields:
+        fields.update(prompt=VERSION, model=telemetry.target(model))
+        result = _turn(patient_id, session_id, user_message, model)
+        telemetry.outcome(fields, result)
+        return result
+
+
+def _turn(patient_id: int, session_id: str, user_message: str, model: str) -> llm.Message:
     """Serialize turns per patient-owned session without a long SQL transaction."""
     try:
         with sessions.turn(session_id, patient_id) as (db, prior):

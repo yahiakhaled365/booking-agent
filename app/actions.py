@@ -3,7 +3,7 @@ from typing import Any
 from psycopg import Connection
 from psycopg.types.json import Json
 
-from app import tools
+from app import tools, telemetry
 from app.db import connect
 from app.tools.operations import error
 
@@ -16,6 +16,7 @@ def audit(db: Connection, session: str, patient: int, event: str, detail: dict[s
     )
 
 
+@telemetry.observe("proposal")
 def propose(db: Connection, session: str, action: dict[str, Any]) -> int:
     """Save the validated proposal and record its assigned ID."""
     patient = action["patient_id"]
@@ -29,6 +30,7 @@ def propose(db: Connection, session: str, action: dict[str, Any]) -> int:
     return action_id
 
 
+@telemetry.observe("escalation")
 def handoff(db: Connection, session: str, patient: int, reason: str, context: dict[str, Any]) -> None:
     """Persist a staff handoff and its audit event in the caller's transaction."""
     escalation_id, = db.execute(
@@ -38,6 +40,7 @@ def handoff(db: Connection, session: str, patient: int, reason: str, context: di
     audit(db, session, patient, "escalated", {"id": escalation_id, "reason": reason})
 
 
+@telemetry.observe("execution")
 def execute_approved(db: Connection, action_id: int, session: str, owner: int, tool: str,
                      args: dict[str, Any], quote: tuple[int | None, bool | None]) -> dict[str, Any]:
     """Record execution separately from the irrevocable human decision."""
@@ -52,6 +55,7 @@ def execute_approved(db: Connection, action_id: int, session: str, owner: int, t
     return result
 
 
+@telemetry.observe("decision")
 def decide(action_id: int, patient: int, approve: bool) -> dict[str, Any]:
     """Lock the proposal through the decision, optional write and audit."""
     with connect() as db:
@@ -73,6 +77,9 @@ def decide(action_id: int, patient: int, approve: bool) -> dict[str, Any]:
                 WHERE id = %s RETURNING status
             """, ("approved" if approve else "rejected", action_id)).fetchone()
             audit(db, session, owner, status, {"id": action_id})
+            if (fields := telemetry.current.get()) is not None:
+                fields["decision"] = status
+                fields["target"] = telemetry.target(tool)
             if status == "approved":
                 return execute_approved(db, action_id, session, owner, tool, args, (cents, required))
             if status == "rejected":

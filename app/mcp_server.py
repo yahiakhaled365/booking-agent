@@ -1,6 +1,5 @@
 import asyncio
 import sys
-import time
 from typing import Any
 
 import uvicorn
@@ -12,6 +11,7 @@ from pydantic import ValidationError
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app import telemetry
 from app.tools import TOOLS, database_attempt
 from app.tools import operations as ops
 
@@ -38,14 +38,14 @@ def make_server(service: str) -> Server:
         """Validate locally and make one database attempt."""
         if name != tool:
             return ops.error("INVALID_INPUT", "Unknown tool.")
-        start = time.perf_counter()
-        try:
-            args = model.model_validate(arguments)
-            return await asyncio.to_thread(database_attempt, lambda db: operation(db, args))
-        except ValidationError:
-            return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")
-        finally:
-            print(f"{tool} {(time.perf_counter() - start) * 1000:.1f}ms", flush=True)
+        with telemetry.node("mcp_server", tool) as fields:
+            try:
+                args = model.model_validate(arguments)
+                result = await asyncio.to_thread(database_attempt, lambda db: operation(db, args))
+            except ValidationError:
+                result = ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")
+            telemetry.outcome(fields, result)
+            return result
 
     return server
 
@@ -78,8 +78,10 @@ async def main() -> None:
     service = sys.argv[1] if len(sys.argv) > 1 else "mcp"
     port, _ = SERVICES[service]
     manager = make_manager(service)
-    config = uvicorn.Config(http_app(manager), host="0.0.0.0", port=port,
+    app = telemetry.Requests(http_app(manager), service)
+    config = uvicorn.Config(app, host="0.0.0.0", port=port,
                             lifespan="off", access_log=False, log_level="warning")
+    telemetry.configure(service)
     async with manager.run():
         await uvicorn.Server(config).serve()
 

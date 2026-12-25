@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.db import connect
 from app.tools import operations as ops
-from app import mcp_client
+from app import mcp_client, telemetry
 
 QUOTED_ACTIONS = ("book_slot", "reschedule_booking")
 WRITE_ACTIONS = (*QUOTED_ACTIONS, "cancel_booking")
@@ -70,6 +70,7 @@ def with_retries(attempt: Callable[[], ops.Result]) -> ops.Result:
     return result
 
 
+@telemetry.observe("tool", "name")
 def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
              approval_db: psycopg.Connection | None = None, session_id: str = "direct",
              quote: tuple[int | None, bool | None] = (None, None),

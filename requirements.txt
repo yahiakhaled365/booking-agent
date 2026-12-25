@@ -9,3 +9,6 @@ openai==3.74.1
 fastembed==0.10.0
 rank-bm25==0.2.2
 PyYAML==6.0.5
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+prometheus-client==0.27.0

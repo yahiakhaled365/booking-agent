@@ -1,0 +1,288 @@
+{
+  "uid": "harbor-cost",
+  "title": "Harbor Clinic · Provider usage and cost",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "Inspect traces and logs",
+      "url": "/explore",
+      "targetBlank": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "traffic",
+        "label": "Traffic",
+        "type": "custom",
+        "query": "application,simulation,evaluation",
+        "current": {
+          "text": "application",
+          "value": "application"
+        },
+        "options": [
+          {
+            "text": "application",
+            "value": "application",
+            "selected": true
+          },
+          {
+            "text": "simulation",
+            "value": "simulation",
+            "selected": false
+          },
+          {
+            "text": "evaluation",
+            "value": "evaluation",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Available and held · shared ledger",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clinic_budget_usd",
+          "legendFormat": "{{part}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Budget committed · all paid traffic",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - clinic_budget_usd{part=\"remaining\"} / ignoring(part) clinic_budget_usd{part=\"ceiling\"}",
+          "legendFormat": "Spent + held"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Requests and retries",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (target) (rate(clinic_events_total{operation=\"provider\",traffic=~\"$traffic\"}[2m]))",
+          "legendFormat": "{{target}} · attempts"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (model) (rate(clinic_retries_total{traffic=~\"$traffic\"}[2m]))",
+          "legendFormat": "{{model}} · retries"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Provider latency · P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,model) (rate(clinic_provider_seconds_bucket{traffic=~\"$traffic\"}[2m])))",
+          "legendFormat": "{{model}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Settled tokens per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (model,direction) (rate(clinic_tokens_total{traffic=~\"$traffic\"}[2m]))",
+          "legendFormat": "{{model}} · {{direction}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Estimated spend · rolling 5 min",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (model) (increase(clinic_cost_usd_total{traffic=~\"$traffic\"}[5m]))",
+          "legendFormat": "{{model}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Mean settled cost per turn · rolling 5 min",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(clinic_cost_usd_total{traffic=~\"$traffic\"}[5m])) / sum(rate(clinic_events_total{operation=\"agent\",traffic=~\"$traffic\"}[5m]))",
+          "legendFormat": "USD / turn"
+        }
+      ]
+    }
+  ]
+}

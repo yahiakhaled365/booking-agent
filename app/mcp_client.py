@@ -1,11 +1,14 @@
 import asyncio
 import os
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
 
 from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
-
+from mcp.client.streamable_http import streamable_http_client as transport
+from mcp.shared._httpx_utils import create_mcp_http_client
 from pydantic import Field, TypeAdapter
+
+from app import telemetry
 
 from app.tools.operations import Result, ToolInput, error
 
@@ -37,6 +40,14 @@ ROUTES = {
 }
 
 
+@asynccontextmanager
+async def streamable_http_client(url: str) -> AsyncIterator[Any]:
+    """Use the SDK defaults with the current internal trace parent."""
+    async with create_mcp_http_client(headers=telemetry.headers()) as client:
+        async with transport(url, http_client=client) as streams:
+            yield streams
+
+
 async def exchange(name: str, arguments: dict[str, Any]) -> Result:
     """Bound initialization, invocation and shutdown by one deadline."""
     variable, _, adapter = ROUTES[name]
@@ -57,6 +68,7 @@ async def exchange(name: str, arguments: dict[str, Any]) -> Result:
     raise ValueError("Invalid MCP response")
 
 
+@telemetry.observe("mcp_client", "name")
 def request(name: str, arguments: dict[str, Any]) -> Result:
     """Make one attempt and leave retries to the dispatcher."""
     try:

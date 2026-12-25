@@ -2,7 +2,7 @@ from typing import NamedTuple
 
 from psycopg import Connection
 
-from app import clock
+from app import clock, telemetry
 
 
 class CoverageRule(NamedTuple):
@@ -59,6 +59,7 @@ def has_valid_referral(db: Connection, patient_id: int, specialty: str) -> bool:
     return specialty in valid_referrals(db, patient_id)
 
 
+@telemetry.observe("validation")
 def validate_booking(db: Connection, patient_id: int, slot_id: int) -> BookingValidation:
     """Check eligibility for a trusted patient ID within the caller's transaction."""
     row = db.execute(

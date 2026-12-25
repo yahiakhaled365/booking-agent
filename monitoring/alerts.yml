@@ -1,0 +1,27 @@
+groups:
+  - name: harbor
+    rules:
+      - alert: ToolFailureRate
+        expr: |
+          sum by (traffic) (increase(clinic_events_total{operation="tool",outcome="error"}[2m]))
+          / sum by (traffic) (increase(clinic_events_total{operation="tool"}[2m])) > 0.2
+          and sum by (traffic) (increase(clinic_events_total{operation="tool"}[2m])) >= 10
+        for: 30s
+        annotations:
+          summary: More than 20% of tool executions failed in two minutes.
+      - alert: SlowAgent
+        expr: |
+          histogram_quantile(0.95, sum by (le,traffic) (rate(clinic_duration_seconds_bucket{operation="agent"}[2m]))) > 10
+        for: 30s
+        annotations:
+          summary: Agent p95 exceeded ten seconds.
+      - alert: MCPUnavailable
+        expr: clinic_mcp_ready == 0 or up{job="clinic",instance=~"(coverage|mcp):9100"} == 0
+        for: 30s
+        annotations:
+          summary: MCP probe or scrape failed. Check service health.
+      - alert: BudgetPressure
+        expr: clinic_budget_usd{part="remaining"} / ignoring(part) clinic_budget_usd{part="ceiling"} < 0.2
+        for: 1m
+        annotations:
+          summary: Less than 20% of the forward ceiling is available.
