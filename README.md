@@ -32,6 +32,7 @@ Stop with `docker compose stop`. Never use `docker compose down -v`: it deletes 
 
 | Topic | File |
 |---|---|
+| **Project report** | [docs/Harbor-Clinic-Project-Report.pdf](docs/Harbor-Clinic-Project-Report.pdf) |
 | Use, accounts and tests | [docs/harbor-clinic.md](docs/harbor-clinic.md) |
 | Design decisions | [docs/decisions.md](docs/decisions.md) |
 | Evaluation and experiments | [docs/evaluation.md](docs/evaluation.md) |

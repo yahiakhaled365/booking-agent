@@ -8,13 +8,13 @@ A fixed workflow would need separate branches for different combinations of requ
 
 ## 2. Human phone booking baseline
 
-Fill in these fields using measurements from the clinic’s phone booking process.
+This prototype has no real clinic, so these values have not been measured yet.
 
 | Metric | Measured value |
 | --- | --- |
-| Average minutes per completed phone booking | **TODO** |
-| Average cost per completed phone booking | **TODO** |
-| Booking error rate (% of bookings with at least one error) | **TODO** |
+| Average minutes per completed phone booking | Not measured |
+| Average cost per completed phone booking | Not measured |
+| Booking error rate (% of bookings with at least one error) | Not measured |
 
 ## 3. Five key scenarios and proposed targets
 
