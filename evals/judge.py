@@ -115,14 +115,14 @@ def judge(source: Path, cases: dict[str, Case], usd: Decimal, requests: int) -> 
     return target
 
 
-def sheet(sources: list[Path], cases: dict[str, Case], count: int, path: Path) -> None:
-    """Sample development criteria with a fixed seed, balancing judge passes and failures."""
+def sheet(sources: list[Path], cases: dict[str, Case], count: int, path: Path, split: str = "dev") -> None:
+    """Sample one split's criteria with a fixed seed, balancing judge passes and failures."""
     groups: dict[bool, list[list[str]]] = {True: [], False: []}
     for source in sources:
         rows = {(r["id"], r["repetition"]): r for r in read(source)[1:]}
         for item in read(source.with_suffix(f".{VERSION}.jsonl")):
             case = cases[item["id"]]
-            if case.split != "dev":
+            if case.split != split:
                 continue
             row = rows[item["id"], item["repetition"]]
             for name, (text, _) in statements(case, row).items():
@@ -174,6 +174,8 @@ def main() -> None:
     parser.add_argument("names", nargs="+", help="Run names, or the sheet path for kappa")
     parser.add_argument("--usd", type=Decimal)
     parser.add_argument("--max-requests", type=int)
+    # Labelling held-out answers is safe only after the prompts are final.
+    parser.add_argument("--split", choices=("dev", "held_out"), default="dev")
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--out", type=Path, default=RUNS / "labels.csv")
     args = parser.parse_args()
@@ -183,7 +185,7 @@ def main() -> None:
     cases = {c.id: c for c in select("all", None, [], None)}
     sources = [RUNS / f"{name}.jsonl" for name in args.names]
     if args.step == "sheet":
-        sheet(sources, cases, args.count, args.out)
+        sheet(sources, cases, args.count, args.out, args.split)
         print(f"Wrote {args.out}")
         return
     require(args.usd is not None and args.max_requests is not None, "Set --usd and --max-requests")

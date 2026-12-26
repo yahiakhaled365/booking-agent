@@ -109,8 +109,7 @@ def test_experiment(tmp_path: Path) -> None:
 
 def test_gate(tmp_path: Path) -> None:
     """Pass good evidence, then block a worse result, a new prompt and missing samples."""
-    config = runner.manifest(list(CASES.values()), "live", 1, {})
-    config["cases"] = ["BKG-001"]
+    config = runner.manifest([CASES["BKG-001"]], "live", 1, {})
     save(tmp_path, "arm", [row(status="passed")], **config)
     limits = dict(coverage=0.9, task_success=0.8, unsafe=0.0)
     found, rows = experiment.load(["arm"], tmp_path)
@@ -151,3 +150,4 @@ def test_schedule() -> None:
     assert len({run for _, run in jobs}) == 10 and [arm for arm, _ in jobs[:4]] == ["single", "multi", "multi", "single"]
     line = " ".join(launch.command("exemplar", "p14_exemplar_1", "a" * 40))
     assert "PROMPT_VERSION=v8" in line and "AGENT_ARCHITECTURE=single" in line and "--campaign-usd 0.14" in line
+    assert "--split held_out" in " ".join(launch.command("small", "p14h_small_1", "a" * 40, True))

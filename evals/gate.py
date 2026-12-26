@@ -30,7 +30,7 @@ def failures(config: dict[str, Any], rows: dict[Key, dict[str, Any]], limits: di
     found = []
     if config["prompt_hash"] != digest(agent.PROMPT):
         found.append("The default prompt changed. Run and commit a new evaluation.")
-    if config["dataset"] != digest([c.model_dump() for c in select("all", None, [], None)]):
+    if config["dataset"] != digest([c.model_dump() for c in select("all", None, config["cases"], None)]):
         found.append("The cases changed. Run and commit a new evaluation.")
     planned = len(config["cases"]) * config["repetitions"]
     if len(rows) < limits["coverage"] * planned * len({k[1] // 100 for k in rows} or {0}):
