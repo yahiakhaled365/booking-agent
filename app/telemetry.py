@@ -43,7 +43,7 @@ cost = Counter("clinic_cost_usd", "Settled estimate", ["traffic", "model"], regi
 budget = Gauge("clinic_budget_usd", "Shared ledger", ["part"], registry=registry)
 steps = Histogram("clinic_steps", "Agent steps", ["traffic", "architecture"],
                   buckets=range(10), registry=registry)
-OPERATIONS = {"agent", "orchestrator", "routing", "step", "handoff", "dispatch", "tool",
+OPERATIONS = {"simulation_session", "shadow_session", "agent", "orchestrator", "routing", "step", "handoff", "dispatch", "tool",
               "proposal_validation", "proposal", "validation", "execution", "decision",
               "provider", "llm", "mcp_client", "mcp_server", "http", "escalation"}
 ROLES = {"single", "policy", "coverage", "scheduling"}
@@ -74,14 +74,14 @@ def protect_logs() -> None:
     logging.getLogger("uvicorn.access").disabled = True
 
 
-def configure(service: str) -> None:
+def configure(service: str, port: int = 9100) -> None:
     """Startup diagnostics must never prevent application startup."""
     if os.getenv("MONITORING") == "1" and tracer is None:
         with suppress(Exception):
-            start(service)
+            start(service, port)
 
 
-def start(service: str) -> None:
+def start(service: str, port: int = 9100) -> None:
     """Start bounded background exporters independently from business operations."""
     global tracer, logger
     protect_logs()
@@ -100,7 +100,7 @@ def start(service: str) -> None:
         logs.add_log_record_processor(BatchLogRecordProcessor(sink, **batch))
         logger = logs.get_logger("clinic")
     with suppress(Exception):
-        start_http_server(9100, registry=registry)
+        start_http_server(port, registry=registry)
         if service == "api":
             Thread(target=sample_services, daemon=True).start()
 

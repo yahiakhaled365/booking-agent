@@ -600,3 +600,33 @@ Keep application, evaluation and simulation series separate. A global
 balance includes every real charge. The four alert rules and three dashboards
 are provisioned from source. Synthetic rule checks exercise thresholds
 independently of the later live stack demonstration. See [monitoring](monitoring.md).
+
+## 48. Measure offline behavior in a disposable clinic
+
+Each process replays scripted model responses through the agent, real tools,
+in-process MCP handlers and a fresh PostgreSQL schema. The simulation network
+has no provider route. The standalone MCP scrape measures service availability
+separately from the fixture handlers. A scripted run tests orchestration and
+safety under controlled inputs. It cannot estimate live model quality or cost.
+
+Use the sum of agent steps across all turns per primary session. Group steps
+into 0–1, 2, 3 and 4+. Add 0.5 to each count and normalize each population.
+For baseline shares p and comparison shares q, PSI is the sum of
+`(q-p) * ln(q/p)`. Smoothing keeps empty bins finite. Baseline and control
+each drew 117 sessions from the same mix. Control PSI was 0.030178. For
+116 shifted sessions, each draw had an 80% chance of selecting from three
+long workflows. The 4+ bin grew from 42/117 to 105/116 and PSI reached
+1.486198. This demonstrates sensitivity to traffic composition. A production
+threshold would require repeated representative samples.
+
+Replay the first example of each non-fault script with the multi-agent
+architecture in a new schema. Check matching index, scenario, cohort and
+initial state digest before comparing effects. All ten pairs matched tool
+sequences and final state digests. Each arm recorded six writes and zero
+violations. Single used 28 steps and no handoffs, multi used 27 steps and
+five handoffs. This small purposive sample cannot establish superiority.
+
+Primary index 13 included a simulated availability TOOL_UNAVAILABLE span.
+Export only a trace hash and a separately written synthetic outage contract.
+SIM-001 passed the unseen case loader. Keep it outside the evaluation suite
+pending human review. See the [reproduction commands](monitoring.md#phase-12b-offline-reproduction).

@@ -1,0 +1,14 @@
+{"name": "ToolFailureRate", "state": "inactive", "timestamp": "2026-12-25T22:25:01.102206531Z", "value": 0.0640823383833923, "threshold": ">0.20 with >=10 calls in 2m", "volume": 869.1517429456237}
+{"name": "SlowAgent", "state": "pending", "timestamp": "2026-12-25T22:25:01.103497475Z", "value": 10.374343710984931, "threshold": ">10s p95 in 2m"}
+{"name": "MCPUnavailable", "state": "inactive", "timestamp": "2026-12-25T22:25:01.104346995Z", "value": 1.0, "threshold": "up == 0"}
+{"name": "SlowAgent", "state": "firing", "timestamp": "2026-12-25T22:25:11.104383479Z", "value": 10.302454898235395, "threshold": ">10s p95 in 2m"}
+{"name": "SlowAgent", "state": "inactive", "timestamp": "2026-12-25T22:25:41.100631425Z", "value": 0.9074935475935049, "threshold": ">10s p95 in 2m"}
+{"name": "SlowAgent", "state": "pending", "timestamp": "2026-12-25T22:26:11.099949138Z", "value": 12.57914300868223, "threshold": ">10s p95 in 2m"}
+{"name": "MCPUnavailable", "state": "pending", "timestamp": "2026-12-25T22:26:11.100688862Z", "value": 0.0, "threshold": "up == 0"}
+{"name": "ToolFailureRate", "state": "pending", "timestamp": "2026-12-25T22:26:21.098467887Z", "value": 0.38757004966094416, "threshold": ">0.20 with >=10 calls in 2m", "volume": 133.4980348846108}
+{"name": "SlowAgent", "state": "firing", "timestamp": "2026-12-25T22:26:41.099194228Z", "value": 14.104676356461965, "threshold": ">10s p95 in 2m"}
+{"name": "MCPUnavailable", "state": "firing", "timestamp": "2026-12-25T22:26:41.099997264Z", "value": 0.0, "threshold": "up == 0"}
+{"name": "ToolFailureRate", "state": "firing", "timestamp": "2026-12-25T22:26:51.096706948Z", "value": 0.8277392282823822, "threshold": ">0.20 with >=10 calls in 2m", "volume": 93.89417050414833}
+{"name": "MCPUnavailable", "state": "inactive", "timestamp": "2026-12-25T22:28:51.091215468Z", "value": 1.0, "threshold": "up == 0"}
+{"name": "ToolFailureRate", "state": "inactive", "timestamp": "2026-12-25T22:30:11.085323917Z", "value": 0.0, "threshold": ">0.20 with >=10 calls in 2m", "volume": 33.911381422413086}
+{"name": "SlowAgent", "state": "inactive", "timestamp": "2026-12-25T22:30:31.085049754Z", "value": 0.048, "threshold": ">10s p95 in 2m"}

@@ -150,8 +150,9 @@ def test_attribute_boundary(spans: InMemorySpanExporter) -> None:
 
 def test_startup_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unavailable exporter cannot prevent startup."""
+    monkeypatch.setattr(t, "tracer", None)
     monkeypatch.setenv("MONITORING", "1")
     start = Mock(side_effect=OSError(SECRET))
     monkeypatch.setattr(t, "start", start)
     t.configure("api")
-    start.assert_called_once_with("api")
+    start.assert_called_once_with("api", 9100)

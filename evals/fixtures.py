@@ -11,7 +11,7 @@ import httpx
 from mcp.client.streamable_http import streamable_http_client
 from psycopg import Connection, sql
 
-from app import actions, agent, clock, llm, mcp_client, mcp_server, memory, seed
+from app import telemetry, actions, agent, clock, llm, mcp_client, mcp_server, memory, seed
 from app.db import connect
 from app.memory import preferences, sessions
 from evals.case_schema import NOW, SECOND, Inputs, bindings, directory, require
@@ -45,6 +45,7 @@ def isolated(inputs: Inputs, *, live: bool = False) -> Iterator[Clinic]:
     name = "eval_" + uuid4().hex
     schema = sql.Identifier(name)
     with ExitStack() as stack:
+        stack.callback(telemetry.traffic.reset, telemetry.traffic.set("evaluation"))
         stack.enter_context(patch.dict(os.environ, PGOPTIONS=f"-c search_path={name}", **URLS))
         stack.enter_context(patch.object(clock, "clinic_now", lambda: NOW))
         if not live:

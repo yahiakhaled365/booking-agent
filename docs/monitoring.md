@@ -118,7 +118,75 @@ For the live stack demonstration, record normal, pending and firing states
 using the alert panel and Prometheus Explore query `ALERTS`. Remove the fault,
 allow the two-minute sample window and evaluation interval to clear and verify
 the rule becomes inactive. No external notifications are configured.
-Phase 12B still needs three actual alert demonstrations, 350 simulated sessions,
-distribution drift analysis, shadow or canary comparison and review of sanitized
-failures for candidate cases. Traces omit inputs by design. Use controlled
-synthetic fixture references to reconstruct cases, never raw conversations.
+
+## Phase 12B offline reproduction
+
+Run from the repository root in PowerShell. These commands are for a fresh
+experiment. Archive any previous ignored run directory first, as worker files
+are reused. Check for active jobs before replacing anything. The separate
+harbor12b project has its own internal network and temporary PostgreSQL
+storage. Only Grafana publishes a port. Keep the generated password private.
+
+```powershell
+docker compose ls
+docker ps
+$env:APP_REVISION = git rev-parse HEAD
+$env:SIM_GRAFANA_PASSWORD = [guid]::NewGuid().ToString('N')
+$env:SIM_IMAGE = 'harbor12b-worker'
+$sim = @('compose','-p','harbor12b','-f','docker-compose.simulation.yml')
+$out = 'evals/results/runs/phase12b'
+docker @sim build worker
+docker @sim up -d --wait
+docker @sim exec -T simdb psql -U postgres simulation -c 'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public'
+docker @sim top worker
+docker @sim exec -T worker python -m simulation.run primary --workers 4 --seed 12035 --count 350
+docker @sim exec -T worker python -m simulation.run shadow --workers 4 --seed 12035 --count 350
+Start-Sleep -Seconds 140
+docker @sim exec -T worker python -m simulation.report
+Get-Content "$out/report/ingestion.json","$out/report/drift.json"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\simulation\demo.ps1
+Get-Content "$out/alerts.jsonl"
+docker @sim exec -T simdb psql -U postgres simulation -c "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public','accounting')"
+```
+
+Stop on any error. The pause clears earlier two-minute alert windows.
+Run the report within retention. If ingestion is still catching up, rerun
+only the report. Review the generated report and alert history before copying
+evidence. Keep raw worker files local. Open http://127.0.0.1:13000 as
+`simulation`, select simulation traffic and the experiment time range on
+the agent and service dashboards. API panels are empty without an API.
+In Explore use Prometheus `ALERTS{alertstate="firing"}`, Tempo
+`{name="simulation_session"}` and Loki
+`{service_name="sim-primary"} | operation="simulation_session"`.
+
+### Recorded experiment
+
+[Evidence](../evals/evidence/phase12b/) uses base d2de0ff plus the changes
+preserved in e916608. The worker used harbor12-api with read-only source
+mounts. The recorded revision is the pre-checkpoint HEAD. Seed 12035 fixes
+the schedule. Trace IDs, timing and scrape estimates vary. All 350 primary
+sessions completed across 16 scripts with 101 injected faults and zero
+recorded safety violations. Prometheus worker counter maxima summed to
+350. Both Tempo and Loki matched 350 distinct primary trace IDs.
+
+The three-worker demo added 153 probes (75 timeout, 36 delayed by 12 seconds,
+42 healthy). It stopped only the simulation MCP service for 165 seconds.
+Times below are Prometheus evaluations on 2026-12-25 UTC, rounded to seconds.
+The observer also caught a SlowAgent cycle from preceding traffic before
+the demo. The table uses the full subsequent cycle. Grafana's Prometheus
+proxy returned three firing rules at 22:28:00.
+
+| Rule held 30s | Firing | Recovery |
+|---|---|---|
+| ToolFailureRate >20%, at least 10 estimated calls | 22:26:51, 82.77% of 93.89 | 22:30:11, 0% of 33.91 |
+| SlowAgent p95 >10s | 22:26:41, 14.105s | 22:30:31, 0.048s |
+| MCPUnavailable up == 0 | 22:26:41, 0 | 22:28:51, 1 |
+
+### Regression checks
+
+```powershell
+docker exec harbor12b-worker-1 python -B -m pytest -q -p no:cacheprovider tests --tb=short
+docker build -t booking-agent-ui ./ui
+docker run --rm --network none -v "${PWD}/ui:/portal:ro" booking-agent-ui python -B -m unittest -q checks
+docker run --rm --network none --entrypoint promtool -v "${PWD}/monitoring:/rules:ro" prom/prometheus:v3.17.0 test rules /rules/rule-tests.yml
+```

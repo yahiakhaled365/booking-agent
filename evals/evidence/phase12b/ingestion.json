@@ -1,0 +1,6 @@
+{
+  "distinct": 350,
+  "prometheus": 350.0,
+  "tempo": 350,
+  "loki": 350
+}

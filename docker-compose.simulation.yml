@@ -1,0 +1,91 @@
+name: harbor12b
+networks:
+  default:
+    internal: true
+  viewer: {}
+services:
+  simdb:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: simulation
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "simulation"]
+      interval: 3s
+      retries: 20
+  worker:
+    image: ${SIM_IMAGE:-harbor12b-worker}
+    build: .
+    command: ["sleep", "infinity"]
+    depends_on:
+      simdb: {condition: service_healthy}
+    environment: &sandbox
+      SIMULATION: isolated
+      MONITORING: "1"
+      POSTGRES_HOST: simdb
+      POSTGRES_DB: simulation
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: offline
+      CLINIC_TZ: Africa/Cairo
+      MCP_URL: http://mcp:8001/mcp
+      COVERAGE_MCP_URL: http://coverage:8002/mcp
+      MODEL_MAIN: gpt-oss-120b
+      MODEL_SMALL: qwen-3.8-27b
+      LLM_BASE_URL: http://127.0.0.1:1
+      LLM_API_KEY: offline
+      LLM_BUDGET_USD: "4"
+      LLM_MAX_OUTPUT_TOKENS: "600"
+      LLM_MAX_RPM_MAIN: "4"
+      LLM_MAX_RPM_SMALL: "60"
+      PRICE_MAIN_IN: "0.35"
+      PRICE_MAIN_OUT: "0.75"
+      PRICE_SMALL_IN: "0.99"
+      PRICE_SMALL_OUT: "1.49"
+      LLM_REASONING_EFFORT: low
+      PYTHONDONTWRITEBYTECODE: "1"
+      APP_REVISION: ${APP_REVISION:-local}
+    volumes: &source
+      - ./app:/app/app:ro
+      - ./data/faq:/app/data/faq:ro
+      - ./evals:/app/evals:ro
+      - ./tests:/app/tests:ro
+      - ./simulation:/app/simulation:ro
+      - ./evals/results/runs/phase12b:/out
+  mcp:
+    image: ${SIM_IMAGE:-harbor12b-worker}
+    pull_policy: never
+    command: ["python", "-m", "app.mcp_server"]
+    environment: *sandbox
+    volumes: *source
+  coverage:
+    image: ${SIM_IMAGE:-harbor12b-worker}
+    pull_policy: never
+    command: ["python", "-m", "app.mcp_server", "coverage"]
+    environment: *sandbox
+    volumes: *source
+  tempo:
+    extends: {file: docker-compose.yml, service: tempo}
+  loki:
+    extends: {file: docker-compose.yml, service: loki}
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    mem_limit: 512m
+    volumes:
+      - ./simulation/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./evals/results/runs/phase12b:/targets:ro
+  grafana:
+    image: grafana/grafana:13.4.1
+    mem_limit: 512m
+    networks: [default, viewer]
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: simulation
+      GF_SECURITY_ADMIN_PASSWORD: ${SIM_GRAFANA_PASSWORD:?set private simulation credential}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/etc/clinic:ro

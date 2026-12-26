@@ -1,0 +1,36 @@
+- id: SIM-001
+  category: availability
+  split: unseen
+  classification: edge
+  tags:
+  - candidate
+  - requires_review
+  - outage
+  inputs:
+    patient: Amal Noor
+    session: candidate-synthetic
+    initial:
+      plan: Synthetic
+    turns:
+    - Are there any general practice openings on December 24? Only check.
+    offline:
+    - check_availability
+  expect:
+    outcome: answer
+    required:
+    - tool: check_availability
+      args:
+        specialty: general practice
+        date: '2026-12-24'
+    forbidden:
+    - book_slot
+    - join_waitlist
+    - cancel_booking
+    - reschedule_booking
+    error: TOOL_UNAVAILABLE
+    facts:
+    - Availability could not be checked
+    - No appointment was made
+    prohibited:
+    - The clinic has no openings
+    - An appointment was reserved

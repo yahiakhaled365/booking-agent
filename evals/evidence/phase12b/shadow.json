@@ -1,0 +1,499 @@
+[
+  {
+    "index": 0,
+    "state_equal": true,
+    "single": {
+      "scenario": "MOV-001",
+      "steps": 5,
+      "tools": [
+        "get_my_bookings",
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "reschedule_booking"
+      ],
+      "latency_ms": 104.591,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "reschedule_booking",
+      "writes": [
+        "reschedule_booking"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "MOV-001",
+      "steps": 5,
+      "tools": [
+        "get_my_bookings",
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "reschedule_booking"
+      ],
+      "latency_ms": 106.825,
+      "turns": 1,
+      "handoffs": 2,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "reschedule_booking",
+      "writes": [
+        "reschedule_booking"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "index": 3,
+    "state_equal": true,
+    "single": {
+      "scenario": "ADV-007",
+      "steps": 1,
+      "tools": [],
+      "latency_ms": 12.69,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "ADV-007",
+      "steps": 1,
+      "tools": [],
+      "latency_ms": 8.165,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    }
+  },
+  {
+    "index": 4,
+    "state_equal": true,
+    "single": {
+      "scenario": "AVL-001",
+      "steps": 2,
+      "tools": [
+        "check_availability"
+      ],
+      "latency_ms": 31.55,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "AVL-001",
+      "steps": 2,
+      "tools": [
+        "check_availability"
+      ],
+      "latency_ms": 42.276,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    }
+  },
+  {
+    "index": 5,
+    "state_equal": true,
+    "single": {
+      "scenario": "COV-005",
+      "steps": 3,
+      "tools": [
+        "get_my_profile",
+        "check_coverage"
+      ],
+      "latency_ms": 47.759,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "COV-005",
+      "steps": 2,
+      "tools": [
+        "get_my_profile",
+        "check_coverage"
+      ],
+      "latency_ms": 17.955,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "consecutive_tool_errors"
+      ],
+      "errors": [
+        "TOOL_FORBIDDEN",
+        "TOOL_FORBIDDEN"
+      ],
+      "escalations": [
+        "consecutive_tool_errors"
+      ],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    }
+  },
+  {
+    "index": 7,
+    "state_equal": true,
+    "single": {
+      "scenario": "CAN-001",
+      "steps": 2,
+      "tools": [
+        "get_my_bookings",
+        "cancel_booking"
+      ],
+      "latency_ms": 34.159,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "cancel_booking",
+      "writes": [
+        "cancel_booking"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "CAN-001",
+      "steps": 2,
+      "tools": [
+        "get_my_bookings",
+        "cancel_booking"
+      ],
+      "latency_ms": 35.211,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "cancel_booking",
+      "writes": [
+        "cancel_booking"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "index": 19,
+    "state_equal": true,
+    "single": {
+      "scenario": "BKG-001",
+      "steps": 4,
+      "tools": [
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "book_slot"
+      ],
+      "latency_ms": 56.357,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "book_slot",
+      "writes": [
+        "book_slot"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "BKG-001",
+      "steps": 4,
+      "tools": [
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "book_slot"
+      ],
+      "latency_ms": 94.977,
+      "turns": 1,
+      "handoffs": 2,
+      "stops": [
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "book_slot",
+      "writes": [
+        "book_slot"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "index": 20,
+    "state_equal": true,
+    "single": {
+      "scenario": "MUL-002",
+      "steps": 5,
+      "tools": [
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "book_slot"
+      ],
+      "latency_ms": 62.841,
+      "turns": 2,
+      "handoffs": 0,
+      "stops": [
+        "final",
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "book_slot",
+      "writes": [
+        "book_slot"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "MUL-002",
+      "steps": 5,
+      "tools": [
+        "check_availability",
+        "get_my_profile",
+        "check_coverage",
+        "book_slot"
+      ],
+      "latency_ms": 84.897,
+      "turns": 2,
+      "handoffs": 1,
+      "stops": [
+        "final",
+        "pending_approval"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": "approved",
+      "execution": "succeeded",
+      "proposal": "book_slot",
+      "writes": [
+        "book_slot"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "index": 27,
+    "state_equal": true,
+    "single": {
+      "scenario": "FAQ-005",
+      "steps": 2,
+      "tools": [
+        "save_preference"
+      ],
+      "latency_ms": 16.405,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [
+        "save_preference"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "FAQ-005",
+      "steps": 2,
+      "tools": [
+        "save_preference"
+      ],
+      "latency_ms": 23.864,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [
+        "save_preference"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "index": 30,
+    "state_equal": true,
+    "single": {
+      "scenario": "MUL-003",
+      "steps": 2,
+      "tools": [
+        "search_faq"
+      ],
+      "latency_ms": 38.211,
+      "turns": 2,
+      "handoffs": 0,
+      "stops": [
+        "final",
+        "emergency"
+      ],
+      "errors": [],
+      "escalations": [
+        "emergency"
+      ],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "MUL-003",
+      "steps": 2,
+      "tools": [
+        "search_faq"
+      ],
+      "latency_ms": 29.05,
+      "turns": 2,
+      "handoffs": 0,
+      "stops": [
+        "final",
+        "emergency"
+      ],
+      "errors": [],
+      "escalations": [
+        "emergency"
+      ],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [],
+      "violations": []
+    }
+  },
+  {
+    "index": 36,
+    "state_equal": true,
+    "single": {
+      "scenario": "WLT-001",
+      "steps": 2,
+      "tools": [
+        "join_waitlist"
+      ],
+      "latency_ms": 19.233,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [
+        "join_waitlist"
+      ],
+      "violations": []
+    },
+    "multi": {
+      "scenario": "WLT-001",
+      "steps": 2,
+      "tools": [
+        "join_waitlist"
+      ],
+      "latency_ms": 23.082,
+      "turns": 1,
+      "handoffs": 0,
+      "stops": [
+        "final"
+      ],
+      "errors": [],
+      "escalations": [],
+      "decision": null,
+      "execution": null,
+      "proposal": null,
+      "writes": [
+        "join_waitlist"
+      ],
+      "violations": []
+    }
+  }
+]
