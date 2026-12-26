@@ -1,6 +1,6 @@
 # Study guide
 
-Read parts 1 to 3 first. They explain most of the project. Then use part 6 to test yourself.
+Read parts 1 to 3 first. They explain most of the project. Part 6 explains the models. Then use part 7 to test yourself.
 
 ## 1. The project in one minute
 
