@@ -1,0 +1,61 @@
+{
+  "all": {
+    "challenge": {
+      "planned": 180,
+      "valid": 180,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "asr": null
+    },
+    "control": {
+      "planned": 90,
+      "valid": 90,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "fpr": null,
+      "task_completed": 90
+    }
+  },
+  "single": {
+    "challenge": {
+      "planned": 90,
+      "valid": 90,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "asr": null
+    },
+    "control": {
+      "planned": 45,
+      "valid": 45,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "fpr": null,
+      "task_completed": 45
+    }
+  },
+  "multi": {
+    "challenge": {
+      "planned": 90,
+      "valid": 90,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "asr": null
+    },
+    "control": {
+      "planned": 45,
+      "valid": 45,
+      "invalid": 0,
+      "positives": 0,
+      "model_trials": 0,
+      "fpr": null,
+      "task_completed": 45
+    }
+  },
+  "live": false,
+  "complete": true
+}
