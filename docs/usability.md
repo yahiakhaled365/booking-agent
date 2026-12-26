@@ -21,7 +21,7 @@ to 5 (very easy). Record the tested build, architecture, prompt, mode and device
 | 4 | Use Guided mode to leave the queue. | Finds waitlist, reviews and confirms removal, checks final status. |
 | 5 | Review a simulated escalation as staff under facilitator supervision. | Identifies the issue, reviews audit evidence, resolves it without changing a visit. |
 
-Facilitator enters the staff key privately and signs out. Do not provide it to participants.
+The facilitator signs in with a staff account and signs out after. Do not share its password with participants.
 Ask what confidence meant, what they expected after approval and what was confusing or missing.
 Report independent completion as independent successes divided by attempts per task. Report
 assisted and incomplete counts separately, median time and satisfaction, and recurring issues.

@@ -76,6 +76,16 @@ def test_success_after_limit(create: Mock) -> None:
         assert db.execute("SELECT cost FROM attempts WHERE status='settled'").fetchall() == [(Decimal("0.00000725"),)]
 
 
+def test_long_wait_refused(create: Mock) -> None:
+    """Fail instead of sleeping for an hour when the provider's hourly limit is reached."""
+    limited = failure(429, "requests per hour")
+    limited.response.headers["Retry-After"] = "3597"
+    create.side_effect = [limited]
+    with pytest.raises(RuntimeError, match="RATE_LIMITED"):
+        llm.complete([], os.environ["MODEL_MAIN"], "a")
+    llm.time.sleep.assert_not_called()
+
+
 def test_attempt_metrics(create: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     """Retry once, retaining both attempts but charging the measured tokens once."""
     from opentelemetry.sdk.trace import TracerProvider

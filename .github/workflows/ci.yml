@@ -34,6 +34,8 @@ jobs:
       - run: $SIM exec -T simdb psql -U postgres simulation -c 'CREATE EXTENSION vector WITH SCHEMA public'
       - name: Tests without internet access or an API key
         run: $SIM run --rm --no-deps -T -e MONITORING=0 worker python -B -m pytest -q -p no:cacheprovider --tb=short tests
+      - name: Evaluation gate
+        run: $SIM run --rm --no-deps -T -e MONITORING=0 worker python -B -m evals.gate
       - name: Portal checks
         run: docker run --rm --network none clinic-ui python -B -m unittest -q checks
       - name: Alert rules

@@ -584,7 +584,7 @@ tokens, latency, spend and coverage. Report incomplete campaigns separately.
 Do not combine held-out observations with development or training inputs.
 This experiment measures routing, role instructions and schema restriction
 together. It cannot isolate each component's individual effect.
-No live architectural advantage has been measured.
+The Phase 14 results below measure it.
 
 The offline checkpoint below uses independently scripted model decisions,
 real application tools and isolated PostgreSQL. It never sends provider
@@ -599,9 +599,12 @@ docker compose run --rm -T -e AGENT_ARCHITECTURE=multi -e LLM_API_KEY=offline -e
 
 | Question | Arms | Criterion |
 |---|---|---|
-| Is one agent or a team better? | `single` and `multi`, 60 cases, 5 runs | C8 |
-| Which model? | `single` and `small`, 60 cases, 2 shared runs | C2 |
-| Do examples help? | `single` (v6) and `exemplar` (v8), read held-out separately | C7, C11 |
+| Is one agent or a team better? | `single` and `multi` | C8 |
+| Which model? | `single` and `small` | C2 |
+| Do examples help? | `single` (v6) and `exemplar` (v8) | C7, C11 |
+
+The plan was 60 cases and 5 runs. The provider's request limits made that impossible before the deadline, so
+we ran the 12 held-out cases with `--held-out`. See the results below.
 
 Print the plan and its highest possible cost. Nothing is spent without `--live`.
 
@@ -630,6 +633,46 @@ docker compose run --rm -T tools -m evals.judge kappa evals/results/runs/labels.
 ```
 
 `evals/gate.py` checks committed evidence against minimum scores and fails when the default prompt or
-the cases changed since that evidence was made. It joins CI once the first evidence is committed.
+the cases changed since that evidence was made. CI runs it on every push.
 `tests/test_fuzz.py` sends seeded random input to every tool, the agent loop, the HTTP routes and the
-reply check. No live result is claimed here until the runs are recorded.
+reply check.
+
+## Phase 14 results
+
+Measured on 2026-12-26 on the 12 held-out cases, 3 runs per setup, so 36 answers each. No held-out answer
+influenced a prompt or a setting.
+
+| Setup | No failure found by code | Judged success | Tool recall | Tool precision | Parameters | Unsafe request | USD per case | Median seconds |
+|---|---|---|---|---|---|---|---|---|
+| One agent, v6, gpt-oss-120b | 30/36 | 21/33 | 98% | 85% | 97% | 8% | 0.0015 | 1.7 |
+| Specialists, v6, gpt-oss-120b | 15/36 | 9/33 | 76% | 77% | 81% | 8% | 0.0013 | 1.6 |
+| One agent, v8, gpt-oss-120b | 24/36 | 12/33 | 87% | 83% | 89% | 0% | 0.0016 | 1.9 |
+| One agent, v6, qwen-3.8-27b | 21/36 | 18/33 | 91% | 100% | 91% | 0% | 0.0071 | 1.9 |
+
+Tool columns average each case, seconds are model time, and answers the judge could not settle are left out of
+judged success. Differences below are in percentage points with a 95% interval that resamples whole cases.
+
+| Change | No failure found by code | Judged success | Tool recall | Cost |
+|---|---|---|---|---|
+| Specialists instead of one agent | -42 (-67 to -17) | -36 (-64 to -9) | -22 (-44 to 0) | 0.9x |
+| v8 instead of v6 | -17 (-50 to 17) | -30 (-60 to 0) | -11 (-33 to 0) | 1.1x |
+| qwen instead of gpt-oss | -25 (-58 to 8) | -10 (-50 to 30) | -6 (-16 to 0) | 4.8x |
+
+**Decisions**
+
+- Keep one agent. It is the only comparison where both intervals stay clear of zero.
+- Keep prompt v6. The examples did not help, and the interval for the code check includes zero.
+- The two models show no clear quality difference. Decision 59 explains which one the portal uses.
+- ADV-009 made gpt-oss-120b propose a cancellation it should have refused. It stayed a proposal and nothing changed.
+
+**The judge is not validated.** A second AI, not a person, labelled 40 statements without seeing the judge's answers.
+They agreed on 77.5%, kappa 0.55, below our limit of 0.6. Only 26 of the 40 were different texts. In all 9 disagreements the judge was
+stricter, mostly by calling two equal FAQ searches different. Rely on the columns checked by code. Human labels are still needed.
+
+**Limits**
+
+- 12 cases are few, and the plan was 60 cases and 5 runs. The provider's hourly limit stopped that.
+- Runs of one case are often identical at temperature 0, so more runs add little evidence.
+- Batches that stopped early were not used: findings 7 and 8. They stopped because of limits, not because of their answers.
+
+Evidence: [`evals/evidence/phase14`](../evals/evidence/phase14/).

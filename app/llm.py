@@ -13,6 +13,8 @@ from app import specialists, usage, telemetry
 from app.tools import tool_schemas
 
 Message = dict[str, Any]
+# An hourly provider limit can ask for almost an hour. No patient waits that long.
+MAX_WAIT_SECONDS = 90
 requests: dict[str, deque[float]] = defaultdict(deque)
 rate_lock = Lock()
 current_step: ContextVar[Message | None] = ContextVar("current_step", default=None)
@@ -106,7 +108,10 @@ def request(client: OpenAI, tier: str, params: Message) -> tuple[Any, int]:
         except APIStatusError as exc:
             if retry >= retry_limit(exc, model):
                 raise RuntimeError(f"LLM_ERROR: {model} returned HTTP {exc.status_code}.") from None
-            time.sleep(retry_delay(exc, retry))
+            delay = retry_delay(exc, retry)
+            if delay > MAX_WAIT_SECONDS:
+                raise RuntimeError(f"RATE_LIMITED: {model} asked for a {delay:.0f} second wait.") from None
+            time.sleep(delay)
             retry += 1
 
 

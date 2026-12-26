@@ -38,3 +38,4 @@ Stop with `docker compose stop`. Never use `docker compose down -v`: it deletes 
 | Security model and benchmark | [docs/security.md](docs/security.md) |
 | Monitoring and simulation | [docs/monitoring.md](docs/monitoring.md) |
 | Problems found and their causes | [docs/findings.md](docs/findings.md) |
+| Study guide and code guide | [docs/study-guide.md](docs/study-guide.md), [docs/code-guide.md](docs/code-guide.md) |

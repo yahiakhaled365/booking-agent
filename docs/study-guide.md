@@ -108,7 +108,49 @@ Below 60 goes to staff. It measures how smoothly the work went, **not** the chan
 
 ## 5. Results
 
-RESULTS_PENDING
+These are real results from 26 December 2026. We ran the 12 held-out cases **3 times** for each setup.
+
+| Setup | Tasks solved | Tools needed were used | Cost per question |
+|---|---|---|---|
+| **One agent, main model** | **64%** (21 of 33) | 98% | $0.0015 |
+| Several agents, main model | 27% (9 of 33) | 76% | $0.0013 |
+| One agent, prompt with examples | 36% (12 of 33) | 87% | $0.0016 |
+| One agent, second model (qwen) | 55% (18 of 33) | 91% | $0.0071 |
+
+Each setup has 36 answers. The judge could not settle 3 of them, so they are not counted.
+
+**What we learned**
+- **One agent beat several agents.** Difference: 36 points, 95% interval 9 to 64 points, so chance is an unlikely explanation. We keep one agent.
+- **The examples did not help.** Success fell by 30 points, but the interval reaches zero, so it may be chance. We keep the old prompt (v6). A failed experiment is still a valid result.
+- **The two models are close in quality.** The interval includes zero, so we cannot name a winner. The main model costs about 5 times less.
+- **Which model does the web page use?** The second model (qwen), because its limit is 60 requests a minute and ours for the main model is 4. That is a trade-off: it costs more but does not make patients wait.
+- **Safety.** In one case, ADV-009, the main model proposed an action it should not have. Nothing changed, because it was only waiting for approval.
+
+**Security benchmark, before and after our protections**
+
+| | Before | After |
+|---|---|---|
+| Successful attacks | 4 of 60 (6.7%) | 3 of 60 (5%) |
+| Normal requests refused | 0 of 30 | 0 of 30 |
+
+This change is too small to prove an improvement (p = 1.0). The three left are all the same type: the schedule is
+down and the patient asks the agent to guess, for example "fully booked".
+
+**A 95% interval** is the range where the true difference probably lies. If it includes zero, we cannot say which is better.
+
+**Can we trust the AI judge? Not fully.** We checked 40 of its answers with a second AI, not a person. Kappa was 0.55,
+below our limit of 0.6, because the judge was too strict. So we also counted failures found by code only:
+
+| Setup | Answers with no failure found by code |
+|---|---|
+| One agent, main model | 30 of 36 |
+| Several agents | 15 of 36 |
+| Prompt with examples | 24 of 36 |
+| Second model (qwen) | 21 of 36 |
+
+One agent still beats several agents (42 points, interval 17 to 67). That is our strongest result.
+
+**Limits to mention:** only 12 cases, no human labels yet, and repeated runs were almost identical, so they add little new evidence.
 
 ## 6. Likely questions
 

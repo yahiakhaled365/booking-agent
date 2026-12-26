@@ -559,7 +559,8 @@ and session. The server stores its digest. Anyone with demo access can
 choose an identity. Phase 13 needs real authentication, TLS and individual
 staff accounts. Until then a separate staff key protects escalation access.
 Closing a case stores a resolution and audit event without authority to
-execute patient actions. A shared key limits individual attribution.
+execute patient actions. Decision 49 later replaced the shared key with
+individual staff accounts.
 
 ## 45. Apply autonomy at the point of mutation
 
@@ -741,3 +742,11 @@ alternate. A stopped campaign is kept and reported, not retried.
 Prompt v8 is v6 plus five invented examples aimed at known development
 failures. Held-out results are read only after both arms finish. A test rejects
 any six consecutive words shared between a prompt and an evaluation message.
+
+## 59. Keep one agent, prompt v6 and qwen in the portal
+
+On the held-out cases one agent solved more tasks than the specialists, so `single` stays the default. The
+examples in v8 did not help, so v6 stays the default. The two models did not differ clearly in task success.
+gpt-oss-120b costs about five times less per case, but this account allows it only a few requests a minute.
+The portal therefore uses qwen, which allows 60. Move the portal to gpt-oss-120b if its limit is raised.
+See the [Phase 14 results](evaluation.md#phase-14-results).
