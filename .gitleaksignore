@@ -1,2 +1,4 @@
 # Blank GRAFANA_PASSWORD assignment in an old template, reviewed in docs/security.md.
 d2de0ff883302f235ec06d3a96b9cb49150957e3:.env.example:generic-api-key:21
+# File hash of a source file in the security evidence, not a key.
+23e6c990fcde00716ff20c45199ed334c01a1af1:evals/evidence/phase13d/manifest.json:generic-api-key:74
