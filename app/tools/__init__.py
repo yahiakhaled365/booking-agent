@@ -5,7 +5,7 @@ from typing import Any, Callable
 import psycopg
 from pydantic import ValidationError
 
-from app.db import connect
+from app.db import connect, scope
 from app.tools import operations as ops
 from app import mcp_client, telemetry
 
@@ -59,6 +59,16 @@ def database_attempt(operation: Callable[[psycopg.Connection], ops.Result],
         return ops.error("DB_UNAVAILABLE", "Database temporarily unavailable.", True)
 
 
+def owned(operation: Callable[[psycopg.Connection], ops.Result],
+          patient_id: int) -> Callable[[psycopg.Connection], ops.Result]:
+    """Limit an operation's transaction to one patient's rows."""
+    def run(db: psycopg.Connection) -> ops.Result:
+        """Set the scope before the first query."""
+        scope(db, patient_id)
+        return operation(db)
+    return run
+
+
 def with_retries(attempt: Callable[[], ops.Result]) -> ops.Result:
     """Retry transient failures twice, for both local and remote tools."""
     result = attempt()
@@ -99,7 +109,7 @@ def run_tool(name: str, raw_args: dict[str, Any] | str, patient_id: int, *,
             function = partial(function, quote=quote)
         if name in mcp_client.ROUTES:
             return with_retries(lambda: mcp_client.request(name, args.model_dump()))
-        operation = partial(function, args=args, patient_id=patient_id)
+        operation = owned(partial(function, args=args, patient_id=patient_id), patient_id)
         return with_retries(lambda: database_attempt(operation, approval_db))
     except ValidationError:
         return ops.error("INVALID_INPUT", "Arguments do not match the tool schema.")

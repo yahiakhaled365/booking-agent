@@ -5,6 +5,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 
 from app import clock, coverage, seed
+from app.db import queue
 
 
 def lock_queues(db: Connection, *slot_ids: int) -> None:
@@ -100,7 +101,8 @@ def leave(db: Connection, patient: int, entry: int, session: str) -> bool:
     )
     log(db, patient, entry, "removed", row[0], session)
     if row[0] is not None:
-        offer(db, row[0])
+        with queue(db):
+            offer(db, row[0])
     return True
 
 

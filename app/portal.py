@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from app import accounts, actions, agent, clock, seed, tools, waitlist
-from app.db import connect
+from app.db import connect, scope
 from app.memory import sessions
 
 router = APIRouter()
@@ -75,6 +75,7 @@ def staff(x_staff_token: str = Header("")) -> str:
 def open_session(db: Connection, patient_id: int, username: str | None, resume: bool) -> Record:
     """Issue a token and resume only a conversation opened by the same login."""
     token = secrets.token_urlsafe(32)
+    scope(db, patient_id)
     row = db.execute("""
         SELECT c.session_id FROM chat_sessions c JOIN portal_sessions p USING (session_id,patient_id)
         WHERE patient_id=%s AND username IS NOT DISTINCT FROM %s AND updated_at>%s
@@ -135,6 +136,7 @@ def patients() -> list[Record]:
     if not demo():
         return []
     with connect() as db:
+        scope(db, "roster")
         return [{"id": i, "name": n} for i, n in db.execute(
             "SELECT id,name FROM patients WHERE name=ANY(%s) ORDER BY name", (seed.PATIENTS,))]
 
@@ -193,6 +195,7 @@ def reviews(db: Connection, who: Patient) -> list[Record]:
 def dashboard(who: Patient = Depends(patient)) -> Record:
     """Refresh the workspace without a model call or returning raw tool messages."""
     with connect() as db:
+        scope(db, who.id)
         now = clock.clinic_now()
         state = sessions.load(db, who.session, who.id)
         history = [{"role": m["role"], "content": m["content"]} for m in state.messages
@@ -246,6 +249,7 @@ def submit(body: Message, who: Patient = Depends(patient)) -> Record:
 def check_action(action_id: int, who: Patient) -> None:
     """Restrict review decisions to the patient's specific conversation."""
     with connect() as db:
+        scope(db, who.id)
         if not db.execute("SELECT 1 FROM pending_actions WHERE id=%s AND patient_id=%s AND session_id=%s",
                           (action_id, *who)).fetchone():
             raise HTTPException(404, "Review unavailable")
@@ -255,6 +259,7 @@ def check_action(action_id: int, who: Patient) -> None:
 def cases(user: str = Depends(staff)) -> list[Record]:
     """Return selected user context and event labels without raw audit payloads."""
     with connect() as db, db.cursor(row_factory=dict_row) as cur:
+        scope(db, "staff")
         accounts.record(db, user, "cases_viewed")
         rows = cur.execute("""
             SELECT e.id,e.ts,e.reason,e.status,e.context,e.session_id,e.patient_id,p.name
@@ -281,6 +286,7 @@ class Resolution(BaseModel):
 def resolve(case_id: int, body: Resolution, user: str = Depends(staff)) -> Record:
     """Close once and append an audit record in the same transaction."""
     with connect() as db:
+        scope(db, "staff")
         row = db.execute("UPDATE escalations SET status='closed' WHERE id=%s AND status='open' "
                          "RETURNING session_id,patient_id", (case_id,)).fetchone()
         if not row:

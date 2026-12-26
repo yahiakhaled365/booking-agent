@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import clock, coverage, waitlist
+from app.db import queue
 from app.memory import rank
 from app.memory import preferences
 
@@ -275,7 +276,8 @@ def insert_booking(db: Connection, slot_id: int, patient_id: int) -> Result:
         (patient_id, slot_id),
     ).fetchone()
     waitlist.lock_queues(db, slot_id)
-    waitlist.fulfill(db, patient_id, slot_id)
+    with queue(db):
+        waitlist.fulfill(db, patient_id, slot_id)
     return {"ok": True, "data": {"booking_id": booking_id, "slot_id": slot_id}}
 
 
@@ -292,7 +294,8 @@ def release_booking(db: Connection, booking_id: int, slot_id: int) -> Result:
     db.execute("UPDATE bookings SET status = 'cancelled' WHERE id = %s", (booking_id,))
     db.execute("UPDATE slots SET status = 'free' WHERE id = %s", (slot_id,))
     waitlist.lock_queues(db, slot_id)
-    waitlist.offer(db, slot_id)
+    with queue(db):
+        waitlist.offer(db, slot_id)
     return {"ok": True, "data": {"booking_id": booking_id, "status": "cancelled"}}
 
 

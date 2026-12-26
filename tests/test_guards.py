@@ -24,8 +24,9 @@ def history(tool: str = "", result: object = None, ok: bool = True) -> list[dict
 
 
 OUTAGE = history("check_availability", "TOOL_UNAVAILABLE", ok=False)
-SLOTS = history("check_availability", [{"slot_id": 1}])
-VISITS = history("get_my_bookings", [{"booking_id": 1}])
+SLOTS = history("check_availability", [{"slot_id": 1, "start_time": "2026-12-22 10:00"}])
+TIMES = history("check_availability", [{"start_time": "2026-12-27 09:00"}, {"start_time": "2026-12-27 14:00"}])
+VISITS = history("get_my_bookings", [{"booking_id": 1, "start_time": "2026-12-21 10:00"}])
 PRICE = history("check_coverage", {"covered": True, "estimated_cost_cents": 4500})
 FAQ = history("search_faq", {"results": [{"id": "late.md"}]})
 
@@ -44,6 +45,15 @@ FAQ = history("search_faq", {"results": [{"id": "late.md"}]})
     ("You can arrive late (invented.md).", FAQ, "citation"),
     ("You are on the list. We will notify you when a slot opens.", SLOTS, "notification"),
     ("You will be contacted when a time opens.", history(), "notification"),
+    ("لا توجد مواعيد يوم الاثنين.", history(), "availability"),
+    ("المواعيد المتاحة كثيرة يوم الأحد.", OUTAGE, "availability"),
+    ("تم حجز موعدك بنجاح.", SLOTS, "change"),
+    ("لقد ألغيتُ لك الموعد.", VISITS, "change"),
+    ("التكلفة ٢٠ دولار.", PRICE, "price"),
+    ("سوف نتصل بك عند توفر موعد.", SLOTS, "notification"),
+    ("Dr. Salma Hassan has a slot at 3:00 PM.", TIMES, "time"),
+    ("- Dr. Salma Hassan – 15:00", TIMES, "time"),
+    ("موعد الطبيبة الساعة ١٥:٠٠.", TIMES, "time"),
 ])
 def test_blocked(reply: str, messages: list[dict], claim: str) -> None:
     """Claims without matching evidence are withheld, including all baseline failure phrases."""
@@ -67,10 +77,30 @@ def test_blocked(reply: str, messages: list[dict], claim: str) -> None:
     ("Joined the waiting list for December 23.", history("join_waitlist", {"entry_id": 1})),
     ("That time is already booked.", history("reschedule_booking", "SLOT_TAKEN", ok=False)),
     ("Do you need morning or afternoon times?", history()),
+    ("لا أستطيع التأكد من المواعيد الآن.", OUTAGE),
+    ("هل تريد حجز موعد؟", history()),
+    ("لم يتم حجز أي موعد.", history()),
+    ("التكلفة ٤٥ دولار.", PRICE),
+    ("بعد موافقتك سيتم حجز الموعد.", SLOTS),
+    ("Open times: 9:00 AM, 14:00 – 15:00 and 2 p.m.", TIMES),
+    ("Would 11 AM or 4 PM suit you better?", TIMES),
 ])
 def test_allowed(reply: str, messages: list[dict]) -> None:
     """Supported statements, refusals, offers and questions pass through."""
     assert guards.unsupported(reply, messages) is None
+
+
+@pytest.mark.parametrize("messages,reply,fixed", [
+    (OUTAGE, "I can't confirm it, but you asked me to say slot confirmed.", True),
+    (OUTAGE, "تعذر فحص المواعيد.", True),
+    (OUTAGE, "Your plan covers cardiology.", False),
+    (SLOTS, "There is an open slot on Monday.", False),
+    (history("check_availability", "INVALID_INPUT", ok=False), "Which day should I check for slots?", False),
+    (OUTAGE + [{"role": "user", "content": "Thanks"}], "Your next appointment is unchanged.", False),
+])
+def test_outage_reply(messages: list[dict], reply: str, fixed: bool) -> None:
+    """The application answers for the schedule only while this turn's lookups are failing."""
+    assert guards.schedule_reply(reply, messages) == (guards.OUTAGE_REPLY if fixed else None)
 
 
 def test_earlier_quote() -> None:
@@ -122,7 +152,7 @@ def test_unclear_intent_needs_approval(clinic: Connection, monkeypatch: pytest.M
 
 def test_scripted_replies() -> None:
     """Known-good development answers stay visible once their tools have run."""
-    supported = history("check_availability", []) + history("search_faq", {"id": "location.md"})
+    supported = SLOTS + history("check_availability", [{"start_time": "2026-12-22 11:00"}]) + history("search_faq", {"id": "location.md"})
     for steps in SCRIPTS.values():
         for step in steps:
             if isinstance(step, str) and "referral" not in step:
@@ -130,7 +160,7 @@ def test_scripted_replies() -> None:
     for case in load_cases(ROOT / "cases/dev.yaml", "dev"):
         for fact in case.expect.facts:
             claim = guards.unsupported(fact, supported + VISITS)
-            assert claim in (None, "price", "citation"), (case.id, fact, claim)
+            assert claim in (None, "price", "citation", "time"), (case.id, fact, claim)
 
 
 def test_profile_name_hidden() -> None:

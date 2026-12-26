@@ -63,7 +63,7 @@ return "step limit reached"
 The patient's click calls `/actions/{id}/approve`, then `actions.decide`. All of this is **one database transaction**, so it all succeeds or nothing changes:
 
 1. `SELECT ... FOR UPDATE` locks the proposal, so two clicks cannot both run it.
-2. Check the owner. Another patient gets `NOT_OWNER`.
+2. Check the owner. The database hides it from another patient, who gets `NOT_FOUND`.
 3. If it is older than 10 minutes, it becomes `expired`.
 4. `book_slot` calculates price and referral again. If they changed, it returns `COST_CHANGED` or `REAPPROVAL_REQUIRED`.
 5. `claim_slot` takes the slot.
@@ -102,7 +102,7 @@ PostgreSQL lets one transaction change the row at a time. The second one then se
 | Error code | Meaning |
 |---|---|
 | `INVALID_INPUT` | Wrong arguments or an unknown tool |
-| `NOT_FOUND`, `NOT_OWNER` | It does not exist, or belongs to someone else |
+| `NOT_FOUND` | It does not exist, or belongs to someone else |
 | `SLOT_TAKEN` | Someone else has the slot |
 | `REFERRAL_REQUIRED`, `COVERAGE_UNKNOWN` | A referral is missing, or no price rule exists |
 | `COST_CHANGED`, `REAPPROVAL_REQUIRED` | The terms changed after the proposal |
@@ -164,10 +164,13 @@ A booking follows a fixed order: **scheduling, then coverage, then scheduling ag
 | "I booked it for you" | Always blocked, because chat can only propose |
 | "We will text you" | The FAQ was read |
 | A document name such as `parking.md` | It was really found |
+| A time such as 10:00 | The same time in a tool result, or in what the patient wrote |
 
 If the proof is missing, the patient sees a safe message and staff get the case.
 
-**Its weakness:** it checks that the lookup happened, not that the sentence matches it word for word. It reads English only.
+If every schedule lookup in the turn failed, `schedule_reply` replaces any answer about the schedule with one fixed message.
+
+**Its weakness:** it matches common English and Arabic phrases, so unusual wording can pass. Apart from prices and times, it checks that the lookup happened, not that the sentence matches it.
 
 ## 9. Model calls and cost
 
@@ -175,7 +178,7 @@ If the proof is missing, the patient sees a safe message and staff get the case.
 - `parallel_tool_calls=False` means one tool at a time.
 - `wait_for_turn` keeps calls under the per-minute limit.
 - Error 429 means "too many requests". The code waits and tries again.
-- `usage.reserve` holds the **maximum possible cost** before a call. `usage.finish` replaces it with the real cost. If the budget is too small, the call is refused.
+- `usage.reserve` holds the **maximum possible cost** before a call. `usage.finish` replaces it with the real cost. If the budget is too small, the call is refused. Each call has its own hold, so several patients can chat at once.
 
 **A real problem we found:** the provider also has an hourly limit. It told us to wait almost an hour, and the code obeyed, so our tests seemed frozen. We now space the test calls evenly.
 

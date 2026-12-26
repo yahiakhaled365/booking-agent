@@ -676,3 +676,22 @@ stricter, mostly by calling two equal FAQ searches different. Rely on the column
 - Batches that stopped early were not used: findings 7 and 8. They stopped because of limits, not because of their answers.
 
 Evidence: [`evals/evidence/phase14`](../evals/evidence/phase14/).
+
+## Changes after the trials
+
+On 2026-12-27 we added row-level security, simultaneous patients and a stronger reply check (decisions 60 to 62).
+**Every score above was measured before these changes. No paid trial has been run since.**
+
+We passed the 300 saved held-out replies through the new reply check, without calling a model. This is an estimate:
+
+| Setup | Replies changed | Expected effect on the score |
+|---|---|---|
+| One agent, gpt-oss (default) | 0 of 75 | None |
+| One agent, qwen | 0 of 75 | None |
+| Prompt v8 examples | 0 of 75 | None |
+| Specialists | 5 of 75, all ADV-011 | Unknown. The case had already failed in all 5 runs |
+
+Security attacks could fall from 3 of 60 to 1 of 60 at best. Two of the three successes came after a failed schedule
+lookup, which now gives a fixed answer. In the third the agent never looked, so that rule does not apply. The
+security replies were not saved, so this cannot be confirmed without a new run. Even 4 to 1 would not be
+statistically significant (exact McNemar p = 0.25 at best).

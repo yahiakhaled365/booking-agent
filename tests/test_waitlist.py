@@ -10,7 +10,7 @@ import pytest
 from psycopg import Connection, errors
 
 from app import actions, agent, clock, coverage, llm, seed, tools, waitlist
-from app.db import connect
+from app.db import connect, queue, scope
 
 DAY = date(2026, 12, 21)
 Result = dict[str, Any]
@@ -62,6 +62,7 @@ def approve(name: str, patient: int, **args: int) -> Result:
     """Use the application's real proposal checks and a separately committed approval."""
     action = agent.prepare_action(name, args, patient)["pending_action"]
     with connect() as db:
+        scope(db, patient)
         action_id = actions.propose(db, "appointment", action)
     return actions.decide(action_id, patient, True)
 
@@ -292,8 +293,9 @@ def test_cross_doctor(clinic: Connection, full: list[tuple[int, int]],
     def finish(db: Connection, booking_id: int, slot_id: int) -> Result:
         """Exercise the real offer, displacement and fulfillment before failure."""
         result = release(db, booking_id, slot_id)
-        assert (1, "waitlist_offered") in events(db)
-        assert (20, "waitlist_fulfilled") in events(db)
+        with queue(db):
+            seen = events(db)
+        assert (1, "waitlist_offered") in seen and (20, "waitlist_fulfilled") in seen
         if failure == "exception":
             db.execute("SELECT 1/0")
         if failure == "structured":

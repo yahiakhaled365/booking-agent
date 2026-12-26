@@ -11,7 +11,7 @@ from psycopg import Connection
 
 import setup_env
 from app import accounts, bootstrap, mcp_client, mcp_server
-from app.db import connect
+from app.db import connect, queue, scope
 from app.main import app
 
 PASSWORD = "synthetic-" + uuid4().hex
@@ -124,7 +124,69 @@ def test_application_role(clinic: Connection) -> None:
     """The shared fixture really runs application code without owner rights."""
     with connect() as db:
         assert db.execute("SELECT current_user").fetchone() == ("clinic_app",)
-        assert db.execute("SELECT count(*) FROM patients").fetchone() == (20,)
+        assert db.execute("SELECT count(*) FROM patients").fetchone() == (0,)
+
+
+PRIVATE = ("patients", "chat_sessions", "referrals", "patient_memory", "bookings", "pending_actions",
+           "audit_log", "escalations", "waitlist")
+
+
+@pytest.fixture
+def two_patients(clinic: Connection) -> Connection:
+    """Give patients 1 and 2 one row in every private table."""
+    for who in (1, 2):
+        now = "2026-12-20"
+        clinic.execute("DELETE FROM referrals WHERE patient_id=%s", (who,))
+        for table, columns, values in (
+                ("chat_sessions", "session_id,messages,specialist,workflow,updated_at", (f"s{who}", "[]", "", "", now)),
+                ("referrals", "specialty,status,issued_at,expires_at", ("cardiology", "valid", now, "2027-01-20")),
+                ("patient_memory", "key,value,created_at,expires_at", ("language", "Arabic", now, "2027-01-20")),
+                ("bookings", "slot_id,status", (who, "cancelled")),
+                ("pending_actions", "session_id,tool,args", (f"s{who}", "book_slot", "{}")),
+                ("audit_log", "session_id,event,detail", (f"s{who}", "x", "{}")),
+                ("escalations", "session_id,reason,context", (f"s{who}", "x", "{}")),
+                ("waitlist", "doctor_id,date,status,created_at,updated_at", (1, now, "waiting", now, now))):
+            marks = ",".join(["%s"] * (len(values) + 1))
+            clinic.execute(f"INSERT INTO {table}(patient_id,{columns}) VALUES ({marks})", (who, *values))
+    clinic.commit()
+    return clinic
+
+
+@pytest.mark.parametrize("table", PRIVATE)
+def test_row_security(two_patients: Connection, table: str) -> None:
+    """A query that forgets its patient filter still returns only the current patient's rows."""
+    owner = "id" if table == "patients" else "patient_id"
+    with connect() as db:
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+        scope(db, 1)
+        assert db.execute(f"SELECT DISTINCT {owner} FROM {table}").fetchall() == [(1,)]
+        db.commit()
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+
+
+def test_row_security_writes(two_patients: Connection) -> None:
+    """One patient cannot change or create rows for another."""
+    with connect() as db:
+        scope(db, 1)
+        assert db.execute("UPDATE bookings SET status='cancelled' WHERE patient_id=2").rowcount == 0
+        assert db.execute("UPDATE waitlist SET status='removed' WHERE patient_id=2").rowcount == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.execute("INSERT INTO bookings(patient_id,slot_id,status) VALUES (2,3,'confirmed')")
+
+
+def test_shared_scopes(two_patients: Connection) -> None:
+    """Queue, staff and roster work reaches only the tables that job needs."""
+    reach = {"queue": {"patients", "referrals", "waitlist", "audit_log"},
+             "staff": {"patients", "escalations", "audit_log"}, "roster": {"patients"}, "session": {"chat_sessions"}}
+    with connect() as db:
+        for who, tables in reach.items():
+            scope(db, who)
+            seen = {t for t in PRIVATE if db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] > 1}
+            assert seen == tables
+        scope(db, 1)
+        with queue(db):
+            assert db.execute("SELECT count(DISTINCT patient_id) FROM waitlist").fetchone()[0] > 1
+        assert db.execute("SELECT DISTINCT patient_id FROM waitlist").fetchall() == [(1,)]
 
 
 def test_service_passwords(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> None:

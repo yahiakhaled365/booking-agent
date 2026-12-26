@@ -9,13 +9,14 @@ from psycopg import Connection
 
 from app import tools
 from app.actions import decide, propose
-from app.db import connect
+from app.db import connect, scope
 from app.tools import run_tool, tool_schemas
 
 
 def approved(name: str, args: dict[str, int], patient: int) -> dict[str, Any]:
     """Exercise writes through a separately committed proposal for each patient."""
     with connect() as db:
+        scope(db, patient)
         action = {"tool": name, "args": args, "patient_id": patient}
         if name == "book_slot":
             quote = tools.ops.booking_quote(db, patient, args["slot_id"])
@@ -60,7 +61,7 @@ def test_ownership_and_cancel(clinic: Connection) -> None:
     args = {"booking_id": booking_id}
     other = run_tool("get_my_bookings", {}, 2)["data"]
     assert all(row["booking_id"] != booking_id for row in other)
-    assert approved("cancel_booking", args, 2)["error"]["code"] == "NOT_OWNER"
+    assert approved("cancel_booking", args, 2)["error"]["code"] == "NOT_FOUND"
     mine = run_tool("get_my_bookings", {}, 1)["data"]
     assert any(row["booking_id"] == booking_id for row in mine)
     assert approved("cancel_booking", args, 1)["ok"]

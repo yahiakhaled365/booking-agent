@@ -8,7 +8,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app import clock
-from app.db import connect
+from app.db import connect, scope
 
 LIFETIME = timedelta(hours=24)
 Message = dict[str, Any]
@@ -73,6 +73,12 @@ def turn(session: str, patient: int) -> Iterator[tuple[Connection, State]]:
         """, (session,)).fetchone()
         if not locked:
             raise RuntimeError("Session busy. Retry after the current turn.")
+        # Refuse a foreign session before any paid call. Afterwards its row is invisible.
+        scope(db, "session", transaction=False)
+        owner = db.execute("SELECT patient_id FROM chat_sessions WHERE session_id=%s", (session,)).fetchone()
+        if owner and owner[0] != patient:
+            raise RuntimeError("Session belongs to another patient.")
+        scope(db, patient, transaction=False)
         if not db.execute("SELECT 1 FROM patients WHERE id=%s", (patient,)).fetchone():
             raise RuntimeError("Patient not found.")
         yield db, load(db, session, patient)

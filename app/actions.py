@@ -4,7 +4,7 @@ from psycopg import Connection
 from psycopg.types.json import Json
 
 from app import tools, telemetry
-from app.db import connect
+from app.db import connect, scope
 from app.tools.operations import error
 
 
@@ -59,6 +59,7 @@ def execute_approved(db: Connection, action_id: int, session: str, owner: int, t
 def decide(action_id: int, patient: int, approve: bool) -> dict[str, Any]:
     """Lock the proposal through the decision, optional write and audit."""
     with connect() as db:
+        scope(db, patient)
         row = db.execute(
             "SELECT session_id, patient_id, tool, args, status, estimated_cost_cents, "
             "referral_required FROM pending_actions "

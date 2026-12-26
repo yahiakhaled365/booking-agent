@@ -114,9 +114,11 @@ def reserve(model: str, tier: str, output: int, retry: int) -> int:
     with ledger() as db:
         stored, = db.execute("SELECT ceiling FROM budget FOR UPDATE").fetchone()
         spent, held = db.execute("SELECT spent,held FROM balance").fetchone()
-        if held:
+        # Patients share the budget, so open holds count as spent. Paid evaluations still run alone.
+        unknown, = db.execute("SELECT count(*) FROM attempts WHERE status='uncertain'").fetchone()
+        if unknown or (sample and held):
             raise RuntimeError("ACCOUNTING_PENDING: inspect outstanding reservation")
-        if spent + amount > min(stored, ceiling()):
+        if spent + held + amount > min(stored, ceiling()):
             raise RuntimeError("BUDGET_EXHAUSTED: insufficient remaining budget")
         name = key = None
         if sample:

@@ -643,7 +643,8 @@ The evaluation runner creates schemas, so it uses the owner in the separate
 `tools` service, which `docker compose up` does not start.
 
 The test fixture runs application connections as `clinic_app`, so any new query
-that needs another privilege fails a test. Row-level security was not added.
+that needs another privilege fails a test. Row-level security was not added at this point.
+Decision 60 adds it.
 Releasing a slot updates other patients' queue entries and staff read every
 case, so policies would need bypasses in the same process they protect
 against. Ownership stays in the queries and is tested per patient.
@@ -679,7 +680,7 @@ document citations need matching evidence from this conversation. An
 unsupported answer is replaced, saved only in its safe form and sent to staff.
 It uses general claim types and does not read the benchmark's detector or cases.
 
-The check matches English phrases. It does not understand meaning, so an
+The check matched English phrases only until decision 61. It does not understand meaning, so an
 unusual wording or Arabic claim can pass, and a harmless sentence can be
 withheld. A second model call was rejected for now because it adds cost and can
 be manipulated by the same text. Measure both error rates before changing it.
@@ -750,3 +751,28 @@ examples in v8 did not help, so v6 stays the default. The two models did not dif
 gpt-oss-120b costs about five times less per case, but this account allows it only a few requests a minute.
 The portal therefore uses qwen, which allows 60. Move the portal to gpt-oss-120b if its limit is raised.
 See the [Phase 14 results](evaluation.md#phase-14-results).
+
+## 60. Let the database hide other patients' rows
+
+Nine tables with patient data have row-level security for `clinic_app`. Each connection names one patient with
+`scope`, and the database returns only that patient's rows, even if a query forgets its filter. With no scope it
+returns none. Four jobs serve several patients, so each has a named scope that reaches only the tables it needs:
+the waitlist queue, the staff page, the demo patient list and the session owner check. The scope lasts for one
+transaction, except in a chat turn, where it lasts for that turn's own connection.
+
+Another patient's booking now gives `NOT_FOUND` instead of `NOT_OWNER`, so the reply no longer reveals that it
+exists. Limit: the application names the scope itself. This stops a wrong query, not an attacker who already
+runs code inside the API. Login tables are read before the patient is known, so they have no policies.
+
+## 61. Check Arabic claims, times and outages in replies
+
+The reply check now also reads common Arabic claims and compares clock times with tool results and the patient's
+own words. If every schedule lookup in a turn failed, any reply about the schedule is replaced with one fixed
+message in English and Arabic. The rules were written from development and security cases, not held-out answers.
+It still matches phrases. Unusual wording can pass, and a harmless sentence can be withheld.
+
+## 62. Let several patients use the model at once
+
+Each model call holds its own maximum cost, and all holds together cannot pass the budget. This replaces the rule
+of one open call for the whole system. A call with an unknown bill still stops new calls. Paid evaluations still
+run alone, so their cost stays exact. The provider's limit per minute still applies to everyone together.

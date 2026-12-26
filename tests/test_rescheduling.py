@@ -83,7 +83,7 @@ def test_one_move(clinic: Connection, visits: dict[str, int], monkeypatch: pytes
     assert action["estimated_cost_usd"] == 25 and action["referral_required"] is True
     assert clinic.execute("SELECT args,estimated_cost_cents FROM pending_actions").fetchall() == [
         ({"booking_id": visits["booking_id"], "new_slot_id": visits["new_slot_id"]}, 2500)]
-    assert decide(action["id"], 2, True)["error"]["code"] == "NOT_OWNER"
+    assert decide(action["id"], 2, True)["error"]["code"] == "NOT_FOUND"
     assert snapshot(clinic) == before
     data = decide(action["id"], 1, True)["data"]
     assert data["estimated_cost_usd"] == 25 and data["referral_required"] is True

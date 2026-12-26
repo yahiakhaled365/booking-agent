@@ -47,7 +47,7 @@ def test_approve_once(clinic: Connection, proposal: int) -> None:
 def test_wrong_patient(clinic: Connection, proposal: int) -> None:
     """A different patient cannot approve or reject the proposal."""
     for decide in (approve, reject):
-        assert decide(proposal, Decision(patient_id=2))["error"]["code"] == "NOT_OWNER"
+        assert decide(proposal, Decision(patient_id=2))["error"]["code"] == "NOT_FOUND"
     assert clinic.execute("SELECT status FROM pending_actions").fetchone() == ("pending",)
 
 

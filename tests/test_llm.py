@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from decimal import Decimal
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 from typing import Iterator
 from unittest.mock import MagicMock, Mock
@@ -178,14 +179,38 @@ def test_forward_balance(create: Mock, monkeypatch: pytest.MonkeyPatch, tier: st
 
 
 def test_competing_reservations(create: Mock) -> None:
-    """Only one committed hold can be outstanding across connections."""
-    with ThreadPoolExecutor(2) as pool:
-        calls = [pool.submit(usage.reserve, MAIN, "MAIN", 600, 0) for _ in range(2)]
-    assert sum(c.exception() is None for c in calls) == 1
+    """Patients hold money side by side, but all holds together never pass the ceiling."""
+    with ThreadPoolExecutor(8) as pool:
+        calls = [pool.submit(usage.reserve, SMALL, "SMALL", 600, 0) for _ in range(12)]
+    assert sum(c.exception() is None for c in calls) == 7
+    assert all("BUDGET_EXHAUSTED" in str(c.exception()) for c in calls if c.exception())
     with usage.ledger(initialize=True) as db:
-        assert db.execute("SELECT held FROM balance").fetchone()[0] == Decimal("0.0463252")
-    with pytest.raises(RuntimeError, match="PENDING"):
-        llm.complete([], SMALL, "other")
+        assert db.execute("SELECT held FROM balance").fetchone()[0] == 7 * Decimal("0.13065528")
+
+
+def test_simultaneous_patients(create: Mock) -> None:
+    """A second patient is answered while the first call is still open."""
+    both = Barrier(2, timeout=20)
+
+    def slow(**_: object) -> SimpleNamespace:
+        """Return only once two provider calls are open together."""
+        both.wait()
+        return reply(SMALL)
+
+    create.side_effect = slow
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(lambda name: llm.complete([], SMALL, name)["reply"], ("a", "b")))
+    assert replies == ["Please clarify."] * 2
+    with usage.ledger() as db:
+        assert db.execute("SELECT requests,held FROM balance").fetchone() == (2, 0)
+
+
+def test_evaluation_runs_alone(create: Mock) -> None:
+    """A paid evaluation still refuses to start beside another open call."""
+    usage.register("alone", "v", Decimal("1"), 5)
+    usage.reserve(SMALL, "SMALL", 600, 0)
+    with usage.claim(usage.Sample("alone", "a", MAIN, 600)), pytest.raises(RuntimeError, match="PENDING"):
+        llm.complete([], MAIN, "s")
     create.assert_not_called()
 
 

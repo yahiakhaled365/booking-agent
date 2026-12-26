@@ -4,7 +4,7 @@ from datetime import timedelta
 from psycopg import Connection
 
 from app import clock
-from app.db import connect
+from app.db import connect, scope
 
 EXPIRY_DAYS = 90
 CHOICES = {
@@ -46,6 +46,7 @@ def save(db: Connection, patient_id: int, key: str, value: str) -> str | None:
 def prompt_block(patient_id: int) -> str:
     """Read only this patient's current preferences for the next model call."""
     with connect() as db:
+        scope(db, patient_id)
         rows = db.execute("""
             SELECT key, value FROM patient_memory
             WHERE patient_id = %s AND expires_at > %s ORDER BY key

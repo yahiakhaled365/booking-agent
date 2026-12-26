@@ -117,16 +117,18 @@ def test_follow_up_after_restart(clinic: Connection, multi: Mock, monkeypatch: p
 
 
 def test_expiry(clinic: Connection, multi: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Expired conversation contents never cross the owner boundary."""
+    """A session never changes owner, and its contents stop being used after a day."""
     multi.return_value = turn()
     ask("My insurance details please")
     assert ask("Show my profile", patient=1)["stop_reason"] == "error"
     multi.assert_called_once()
     now = clock.clinic_now()
     monkeypatch.setattr(clock, "clinic_now", lambda: now + timedelta(hours=24))
-    assert ask("Find appointments", patient=1)["stop_reason"] == "final"
+    assert ask("Find appointments", patient=1)["stop_reason"] == "error"
+    multi.assert_called_once()
+    assert ask("Find appointments")["stop_reason"] == "final"
     assert len(multi.call_args.args[0]) == 2
-    assert sessions.load(clinic, "a", 1).specialist == "scheduling"
+    assert sessions.load(clinic, "a", 2).specialist == "scheduling"
     monkeypatch.setattr(clock, "clinic_now", lambda: now + timedelta(hours=48))
     sessions.cleanup(clinic)
     assert clinic.execute("SELECT count(*) FROM chat_sessions").fetchone() == (0,)

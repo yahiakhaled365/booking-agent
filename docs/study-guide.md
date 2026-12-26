@@ -222,7 +222,16 @@ The web page uses the same agent and prompt but runs on **qwen**, because 4 requ
 ## 8. Weak points to admit
 
 - Data and traffic are synthetic, and the simulator uses scripted model replies.
-- The reply check reads English phrases only, so an unusual or Arabic claim can pass.
+- The reply check matches common English and Arabic phrases, so unusual wording can still pass.
+- The three fixes below came after the trials, so no trial has measured them.
 - The multi-agent router uses fixed word patterns and can misread unusual requests.
 - There is no HTTPS, because it runs on one computer only.
 - No user testing and no measured phone-booking baseline yet.
+
+## 9. Three problems fixed after the trials
+
+1. **Several patients at once.** Before, the cost record allowed one AI call at a time. Now each call holds its own maximum cost, and all of them together cannot pass the budget. The provider's limit per minute still applies.
+2. **Row-level security.** Before, only our code separated patients. Now PostgreSQL also hides other patients' rows, even if a query forgets the filter. It does not stop someone who already controls the API.
+3. **Wrong statements.** The reply check now also reads Arabic and checks times. If the schedule is down, the patient gets one fixed honest message.
+
+**Would the scores improve?** Probably not for our chosen setup: we passed its saved answers through the new check and none changed. Attacks could fall from 3 of 60 to 1 of 60 at best. This is an estimate, not a result.

@@ -90,6 +90,16 @@ See decisions 49 to 51. The Garak baseline above predates these controls.
 The live probe showed the portal blocked from the database, MCP and Prometheus, and the MCP
 services blocked from the internet. Writes to the image failed and effective capabilities were zero.
 
+## Hardening after the trials (2026-12-27)
+
+| Gap | Control now | Check |
+|---|---|---|
+| Only application code separated patients (4) | Row-level security, decision 60 | `test_row_security`, `test_row_security_writes`, `test_shared_scopes` |
+| Arabic claims and wrong times could pass (1, 5) | Decision 61 | `tests/test_guards.py` |
+| Requested claims during an outage (5) | Fixed reply from the application | `test_outage_reply` |
+
+The benchmark below was not run again. See the [estimate](evaluation.md#changes-after-the-trials).
+
 ## Phase 13D rerun after hardening
 
 The same 90 trials were run again on 2026-12-26 with the same cases, detector, model and settings.

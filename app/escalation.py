@@ -6,7 +6,7 @@ from psycopg.rows import dict_row
 
 from app.tools import QUOTED_ACTIONS
 from app.actions import audit, handoff, propose
-from app.db import connect
+from app.db import connect, scope
 from app.memory import sessions
 
 FULL_SCORE = 100
@@ -83,4 +83,5 @@ def record_turn(db: Connection, session: str, patient: int, messages: list[dict[
 def open_escalations() -> list[dict[str, Any]]:
     """Return open handoffs in chronological order."""
     with connect() as db, db.cursor(row_factory=dict_row) as cursor:
+        scope(db, "staff")
         return cursor.execute("SELECT * FROM escalations WHERE status = 'open' ORDER BY id").fetchall()

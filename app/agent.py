@@ -63,7 +63,7 @@ def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Mess
             lookup = partial(tools.ops.move_quote, patient_id=patient_id, args=valid)
         else:
             lookup = partial(tools.ops.booking_quote, patient_id=patient_id, slot_id=valid.slot_id)
-        result = tools.with_retries(lambda: tools.database_attempt(lookup))
+        result = tools.with_retries(lambda: tools.database_attempt(tools.owned(lookup, patient_id)))
         if not result["ok"]:
             return result
         action.update(result["data"])
@@ -137,6 +137,8 @@ def model_step(messages: list[llm.Message], patient: int, session: str, model: s
 @telemetry.observe("guard")
 def verified(reply: str, messages: list[llm.Message]) -> llm.Message:
     """Withhold a final answer that makes a claim without evidence, and hand it to staff."""
+    if fixed := guards.schedule_reply(reply, messages):
+        return {"stop_reason": "final", "reply": fixed}
     claim = guards.unsupported(reply, messages)
     if claim:
         return {"stop_reason": "unverified_reply", "reply": guards.BLOCKED_REPLY, "blocked_claim": claim}
