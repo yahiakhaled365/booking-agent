@@ -2,3 +2,7 @@
 1. FAQ vector threshold 0.32 sits just above the highest unanswerable score (0.3163); recall@3 drops from 97% to 86% after thresholding. Tuned on only 5 unanswerable queries.
 2. A patient with no saved preferences who asks what is saved gets "I don't have a tool to look up preferences" instead of "none saved" (prompt v3 wording).
 3. Vector retrieval misses the plain address question. For "What is the address of the clinic?" the top results were emergency.md (0.509) and hours.md (0.486), and location.md was not in the top four. The file says "Find us at" and never says "address". The reply check from 13C exposed this because the scripted answer cited a file that was not retrieved.
+   Fix (Phase 14): the file now says "The clinic address is 18 Acacia Lane". location.md ranks first for that question (0.651). On the 35 labelled queries recall@3 stayed at 97.1% and filtered recall@3 at 82.9%, but recall@1 fell from 91.4% to 85.7% because parking and insurance questions dropped to second place. The agent reads three results, so the trade was accepted.
+4. Correction to finding 1: the committed results give a filtered recall@3 of 82.9%, not 86%. Rerunning reproduced 82.9%.
+5. A null byte or half of a broken emoji in a patient message or model reply crashed the conversation save. Seeded fuzzing found it. Text is now cleaned once before it is stored.
+6. A `NaN` in any request body returned a server error, because the default validation reply echoes the input. The same echo would have returned a mistyped password. Errors now name only the field.

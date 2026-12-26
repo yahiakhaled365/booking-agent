@@ -594,3 +594,42 @@ traffic. Run from the project root with the Compose database available.
 docker compose run --rm -T -e AGENT_ARCHITECTURE=multi -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 `
   tools -m pytest -p no:cacheprovider -v tests/test_specialists.py tests/test_eval_runner.py::test_matched_execution
 ```
+
+## Phase 14 experiments
+
+| Question | Arms | Criterion |
+|---|---|---|
+| Is one agent or a team better? | `single` and `multi`, 60 cases, 5 runs | C8 |
+| Which model? | `single` and `small`, 60 cases, 2 shared runs | C2 |
+| Do examples help? | `single` (v6) and `exemplar` (v8), read held-out separately | C7, C11 |
+
+Print the plan and its highest possible cost. Nothing is spent without `--live`.
+
+```powershell
+python -m evals.launch single multi exemplar small
+```
+
+After the runs, judge them, then compare. Replace the block numbers as needed.
+
+```powershell
+docker compose run --rm -T tools -m evals.judge judge p14_single_1 --usd 0.20 --max-requests 90
+```
+
+```powershell
+docker compose run --rm -T tools -m evals.experiment architecture --before p14_single_1 p14_single_2 --after p14_multi_1 p14_multi_2
+```
+
+Write a labelling sheet, fill `true_or_false` without looking at judge files, then measure agreement.
+
+```powershell
+docker compose run --rm -T tools -m evals.judge sheet p14_single_1 p14_multi_1 --count 60 --out evals/results/runs/labels.csv
+```
+
+```powershell
+docker compose run --rm -T tools -m evals.judge kappa evals/results/runs/labels.csv
+```
+
+`evals/gate.py` checks committed evidence against minimum scores and fails when the default prompt or
+the cases changed since that evidence was made. It joins CI once the first evidence is committed.
+`tests/test_fuzz.py` sends seeded random input to every tool, the agent loop, the HTTP routes and the
+reply check. No live result is claimed here until the runs are recorded.

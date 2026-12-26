@@ -721,3 +721,23 @@ Turn the hook on once per clone with `git config core.hooksPath .githooks`.
 settings, pairs identical trials and reports an exact McNemar test. With four
 baseline successes, removing all four gives p = 0.125. That is not
 statistically significant, and the report must say so.
+
+## 57. Judge meaning separately and check the judge against people
+
+Deterministic scoring leaves wording checks open. A second model (MODEL_SMALL)
+answers each one as true or false. It cannot overturn a deterministic failure,
+and an unreadable answer stays unresolved. The judge comes from a different
+model family than the main agent, but it also judges the small arm, so treat
+that arm's scores with more caution. People label a blind sheet of development
+cases. Use judged scores only if Cohen's kappa reaches 0.6.
+
+## 58. Change one factor at a time and resample whole cases
+
+`evals/experiment.py` refuses two arms that differ in anything except the named
+factor. Five runs of one case are not five independent cases, so intervals
+resample cases. Each repetition is a separate capped campaign and the arms
+alternate. A stopped campaign is kept and reported, not retried.
+
+Prompt v8 is v6 plus five invented examples aimed at known development
+failures. Held-out results are read only after both arms finish. A test rejects
+any six consecutive words shared between a prompt and an evaluation message.

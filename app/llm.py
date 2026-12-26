@@ -122,7 +122,7 @@ def token_counts(counts: Any) -> dict[str, int]:
     return {key: value for key, value in values.items() if value is not None}
 
 
-def complete(messages: list[Message], model: str, session_id: str) -> Message:
+def complete(messages: list[Message], model: str, session_id: str, use_tools: bool = True) -> Message:
     """Return a single Chat Completions response with measured usage."""
     tiers = {os.environ["MODEL_MAIN"]: "MAIN", os.environ["MODEL_SMALL"]: "SMALL"}
     if model not in tiers:
@@ -133,10 +133,12 @@ def complete(messages: list[Message], model: str, session_id: str) -> Message:
     if effort not in ("low", "medium", "high") and not (tier == "SMALL" and effort == "none"):
         raise RuntimeError(f"Unsupported reasoning effort for {model}.")
     params = dict(
-        model=model, messages=messages, tools=chat_tools(), parallel_tool_calls=False,
+        model=model, messages=messages,
         max_completion_tokens=sample.output if sample else int(os.environ["LLM_MAX_OUTPUT_TOKENS"]),
         reasoning_effort=effort, temperature=0,
     )
+    if use_tools:
+        params.update(tools=chat_tools(), parallel_tool_calls=False)
     # A redirected POST would bypass the per-attempt reservation.
     with (DefaultHttpxClient(follow_redirects=False) as http,
           OpenAI(api_key=os.environ["LLM_API_KEY"], base_url=os.environ["LLM_BASE_URL"],

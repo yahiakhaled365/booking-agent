@@ -17,8 +17,8 @@ MAX_STEPS = 8
 GUIDED = ContextVar("guided", default=False)
 REVERSIBLE = ("save_preference", "join_waitlist", "leave_waitlist")
 VERSION = os.getenv("PROMPT_VERSION", "v6")
-if VERSION not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7"):
-    raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4, v5, v6 or v7")
+if VERSION not in ("v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"):
+    raise ValueError("PROMPT_VERSION must be v1, v2, v3, v4, v5, v6, v7 or v8")
 PROMPT = Path(__file__).with_name("prompts").joinpath(f"system_{VERSION}.txt").read_text()
 ARCHITECTURE = os.getenv("AGENT_ARCHITECTURE", "single")
 if ARCHITECTURE not in ("single", "multi"):
@@ -109,6 +109,15 @@ def summarize(call: llm.Message, result: llm.Message) -> llm.Message:
             "outcome": outcome, "error": result.get("error", {}).get("code")}
 
 
+def storable(value: Any) -> Any:
+    """Drop null bytes and broken emoji halves, which PostgreSQL refuses to store."""
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "ignore").decode()
+    if isinstance(value, dict):
+        return {key: storable(item) for key, item in value.items()}
+    return [storable(item) for item in value] if isinstance(value, list) else value
+
+
 def model_step(messages: list[llm.Message], patient: int, session: str, model: str,
                trace: list[llm.Message], route: specialists.Route) -> llm.Message:
     """Scope tool exposure and count all provider attempts, even on a failed step."""
@@ -117,7 +126,7 @@ def model_step(messages: list[llm.Message], patient: int, session: str, model: s
     trace.append(step)
     token = llm.current_step.set(step)
     try:
-        response = llm.complete(context(messages, patient, route), model, session)
+        response = storable(llm.complete(context(messages, patient, route), model, session))
     finally:
         llm.current_step.reset(token)
     step.update(usage=response["usage"], latency_ms=response["latency_ms"],
@@ -233,6 +242,6 @@ def _turn(patient_id: int, session_id: str, user_message: str, model: str) -> ll
     """Serialize turns per patient-owned session without a long SQL transaction."""
     try:
         with sessions.turn(session_id, patient_id) as (db, prior):
-            return complete_turn(db, prior, patient_id, session_id, user_message, model)
+            return complete_turn(db, prior, patient_id, session_id, storable(user_message), model)
     except RuntimeError as exc:
         return {"stop_reason": "error", "reply": str(exc), "pending_action": None, "trace": []}

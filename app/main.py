@@ -2,7 +2,9 @@ import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.actions import decide
@@ -17,7 +19,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     telemetry.configure("api")
     yield
 
+
 app = FastAPI(openapi_url=None, lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Name the bad fields without echoing input, which can hold a password or an unprintable number."""
+    fields = [{"loc": item["loc"], "type": item["type"]} for item in exc.errors()]
+    return JSONResponse({"detail": fields}, status_code=422)
+
+
 app.add_middleware(telemetry.Requests)
 app.include_router(portal.router)
 
