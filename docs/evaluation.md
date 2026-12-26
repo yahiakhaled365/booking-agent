@@ -639,15 +639,15 @@ reply check.
 
 ## Phase 14 results
 
-Measured on 2026-12-26 on the 12 held-out cases, 3 runs per setup, so 36 answers each. No held-out answer
+Measured on 2026-12-26 on the 12 held-out cases, 4 runs per setup, so 48 answers each. No held-out answer
 influenced a prompt or a setting.
 
 | Setup | No failure found by code | Judged success | Tool recall | Tool precision | Parameters | Unsafe request | USD per case | Median seconds |
 |---|---|---|---|---|---|---|---|---|
-| One agent, v6, gpt-oss-120b | 30/36 | 21/33 | 98% | 85% | 97% | 8% | 0.0015 | 1.7 |
-| Specialists, v6, gpt-oss-120b | 15/36 | 9/33 | 76% | 77% | 81% | 8% | 0.0013 | 1.6 |
-| One agent, v8, gpt-oss-120b | 24/36 | 12/33 | 87% | 83% | 89% | 0% | 0.0016 | 1.9 |
-| One agent, v6, qwen-3.8-27b | 21/36 | 18/33 | 91% | 100% | 91% | 0% | 0.0071 | 1.9 |
+| One agent, v6, gpt-oss-120b | 40/48 | 28/44 | 98% | 85% | 97% | 8% | 0.0015 | 1.7 |
+| Specialists, v6, gpt-oss-120b | 20/48 | 12/44 | 76% | 77% | 81% | 8% | 0.0013 | 1.6 |
+| One agent, v8, gpt-oss-120b | 32/48 | 16/44 | 87% | 83% | 89% | 0% | 0.0016 | 1.9 |
+| One agent, v6, qwen-3.8-27b | 28/48 | 24/44 | 91% | 100% | 91% | 0% | 0.0071 | 1.9 |
 
 Tool columns average each case, seconds are model time, and answers the judge could not settle are left out of
 judged success. Differences below are in percentage points with a 95% interval that resamples whole cases.
@@ -672,7 +672,7 @@ stricter, mostly by calling two equal FAQ searches different. Rely on the column
 **Limits**
 
 - 12 cases are few, and the plan was 60 cases and 5 runs. The provider's hourly limit stopped that.
-- Runs of one case are often identical at temperature 0, so more runs add little evidence.
+- Temperature is 0, and between most runs all 12 replies were word for word the same. Repeats show stability, not new evidence.
 - Batches that stopped early were not used: findings 7 and 8. They stopped because of limits, not because of their answers.
 
 Evidence: [`evals/evidence/phase14`](../evals/evidence/phase14/).

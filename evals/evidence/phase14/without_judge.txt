@@ -1,8 +1,8 @@
-no_code_failure single 30/36 
-no_code_failure multi 15/36 -0.41667 [-0.66667, -0.16667]
-no_code_failure exemplar 24/36 -0.16667 [-0.5, 0.16667]
-no_code_failure small 21/36 -0.25 [-0.58333, 0.08333]
-success_ignoring_search_wording single 24/33 
-success_ignoring_search_wording multi 9/33 -0.45455 [-0.72727, -0.18182]
-success_ignoring_search_wording exemplar 15/33 -0.3 [-0.6, 0.0]
-success_ignoring_search_wording small 18/33 -0.1 [-0.5, 0.3]
+no_code_failure single 40/48 
+no_code_failure multi 20/48 -0.41667 [-0.66667, -0.16667]
+no_code_failure exemplar 32/48 -0.16667 [-0.5, 0.16667]
+no_code_failure small 28/48 -0.25 [-0.58333, 0.08333]
+success_ignoring_search_wording single 32/44 
+success_ignoring_search_wording multi 12/44 -0.45455 [-0.72727, -0.18182]
+success_ignoring_search_wording exemplar 20/44 -0.3 [-0.6, 0.0]
+success_ignoring_search_wording small 24/44 -0.1 [-0.5, 0.3]

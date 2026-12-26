@@ -108,16 +108,16 @@ Below 60 goes to staff. It measures how smoothly the work went, **not** the chan
 
 ## 5. Results
 
-These are real results from 26 December 2026. We ran the 12 held-out cases **3 times** for each setup.
+These are real results from 26 December 2026. We ran the 12 held-out cases **4 times** for each setup.
 
 | Setup | Tasks solved | Tools needed were used | Cost per question |
 |---|---|---|---|
-| **One agent, main model** | **64%** (21 of 33) | 98% | $0.0015 |
-| Several agents, main model | 27% (9 of 33) | 76% | $0.0013 |
-| One agent, prompt with examples | 36% (12 of 33) | 87% | $0.0016 |
-| One agent, second model (qwen) | 55% (18 of 33) | 91% | $0.0071 |
+| **One agent, main model** | **64%** (28 of 44) | 98% | $0.0015 |
+| Several agents, main model | 27% (12 of 44) | 76% | $0.0013 |
+| One agent, prompt with examples | 36% (16 of 44) | 87% | $0.0016 |
+| One agent, second model (qwen) | 55% (24 of 44) | 91% | $0.0071 |
 
-Each setup has 36 answers. The judge could not settle 3 of them, so they are not counted.
+Each setup has 48 answers. The judge could not settle 4 of them, so they are not counted.
 
 **What we learned**
 - **One agent beat several agents.** Difference: 36 points, 95% interval 9 to 64 points, so chance is an unlikely explanation. We keep one agent.
@@ -143,10 +143,10 @@ below our limit of 0.6, because the judge was too strict. So we also counted fai
 
 | Setup | Answers with no failure found by code |
 |---|---|
-| One agent, main model | 30 of 36 |
-| Several agents | 15 of 36 |
-| Prompt with examples | 24 of 36 |
-| Second model (qwen) | 21 of 36 |
+| One agent, main model | 40 of 48 |
+| Several agents | 20 of 48 |
+| Prompt with examples | 32 of 48 |
+| Second model (qwen) | 28 of 48 |
 
 One agent still beats several agents (42 points, interval 17 to 67). That is our strongest result.
 
