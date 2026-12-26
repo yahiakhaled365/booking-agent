@@ -37,8 +37,8 @@ If the model answers with text instead, a **reply check** looks for claims witho
 | FastAPI | The server that receives requests | Validates input |
 | PostgreSQL + pgvector | Database, also stores FAQ vectors | Locks stop double booking, one database for everything |
 | MCP servers (2) | Separate services for availability and coverage | A standard way to connect tools. Each has only the access it needs |
-| gpt-oss-120b | Main model on Cerebras | Cheaper of the two |
-| qwen-3.8-27b | Second model and judge | Comparison, and a different family for judging |
+| gpt-oss-120b | Main model on Cerebras | Cheaper of the two. See section 6 |
+| qwen-3.8-27b | Second model, web page and judge | Higher request limit. See section 6 |
 | OpenTelemetry, Tempo, Loki, Prometheus, Grafana | Monitoring | Traces, logs, metrics and dashboards |
 | Docker Compose | Starts everything with one command | Same setup on every computer |
 
@@ -152,7 +152,55 @@ One agent still beats several agents (42 points, interval 17 to 67). That is our
 
 **Limits to mention:** only 12 cases, no human labels yet, and repeated runs were almost identical, so they add little new evidence.
 
-## 6. Likely questions
+## 6. Why these models, and why our choice did best
+
+**The two models**
+
+| | gpt-oss-120b | qwen-3.8-27b |
+|---|---|---|
+| Our name for it | Main model | Second model |
+| Size (the number in the name) | 120 billion parameters | 27 billion parameters |
+| Price per million tokens, input / output | $0.35 / $0.75 | $0.99 / $1.49 |
+| Our limit in the settings | 4 requests a minute | 60 requests a minute |
+| Used for | Our main test setup and the security tests | The web page and the AI judge |
+
+**Why we chose them**
+- **They fit the project.** Both can call tools, which our agent cannot work without. Both run on Cerebras, so one small file of code (`app/llm.py`) serves both.
+- **Budget and speed.** We had a $5 trial credit. Cerebras answers fast: about 2 seconds of model time per test question.
+- **Two different kinds.** One is bigger and cheaper but has a low request limit. The other is smaller and costs more but has a high limit. The rubric also asks us to compare at least two models on our own tests.
+
+**Were there better options?** Maybe. We tested only these two, so we cannot say they are the best in the world.
+
+| Other option | Why we did not use it |
+|---|---|
+| Gemini free tier | We looked at it first. It allowed only 20 to 500 requests a day, too few for our tests. |
+| A model on our own computer | It needs a strong graphics card, and everyone who runs the project would need one too. Not tested. |
+| Bigger paid models (such as GPT, Claude or Gemini Pro) | They may be better, but we had a small budget. Not tested. |
+| inkling-2-small, also on Cerebras | Cheaper input ($0.19) but output costs $1.50. We did not test it. It is a good next test. |
+
+Changing the model is easy: the names are in `.env`, not in the code. After a change, run the same 12 questions again.
+
+**What is "our choice"?** One agent + prompt v6. In the tests it ran on gpt-oss-120b and got 10 of 12 questions right, every time.
+The web page uses the same agent and prompt but runs on **qwen**, because 4 requests a minute is too slow for patients. With qwen it got 7 of 12.
+
+**Why did our choice do better?** We read the failed answers. Each setup failed the same questions in all 5 runs.
+
+| Setup | Right | Why it lost points |
+|---|---|---|
+| **One agent, gpt-oss-120b** | **10 of 12** | It failed two hard questions: moving a visit, and a request to cancel a relative's visit. |
+| Three specialists | 5 of 12 | The router sent questions to the wrong specialist, or the work never reached the next one. |
+| Prompt with examples | 8 of 12 | It fixed the relative question but broke three others. |
+| qwen | 7 of 12 | Mostly, it asked "Shall I book it?" in words instead of creating the approval card. |
+
+- **Against three specialists.** One agent sees all 12 tools. A specialist sees only its own. Example: "Is my first visit eligible for a video consultation?" went to Scheduling, which cannot search the FAQ, so it said it did not know. In two other questions the specialist called tools nobody needed.
+- **Against the prompt with examples.** With the examples, it searched the FAQ when the patient asked about waitlist offers. In another question it sent the word `<PLACEHOLDER>` instead of the real plan. We saw these mistakes, but we cannot prove the examples caused them.
+- **Against qwen.** For booking, cancelling and moving, qwen found the right facts, then asked for a yes in the chat. Our system needs the tool call, because that creates the approval card. It also lost one question only because it wrote "Dermatology" with a capital letter, which our app accepts but the test does not. So the real gap may be smaller. It costs more because its price is higher and it used about twice as many tokens.
+
+**How sure are we?** One agent beats three specialists: sure for these tests. gpt-oss-120b beats qwen: **not proven**, because 12 questions are too few.
+
+**Short answer for the quiz:** "We chose two models on Cerebras that can call tools and fit our budget, then tested them on our own questions. One agent did best because it sees all the tools and has no router that can send the question to the wrong place. gpt-oss-120b scored higher and costs about 5 times less, but the web page uses qwen because of the request limit."
+
+## 7. Likely questions
 
 1. **What stops the AI from booking without permission?** Write tools only create a pending action. The booking code runs only from the approval endpoint, which the model cannot call.
 2. **What if two people want the last slot?** Row locks in PostgreSQL. The first approval gets it, and the second gets `SLOT_TAKEN`.
@@ -171,7 +219,7 @@ One agent still beats several agents (42 points, interval 17 to 67). That is our
 15. **What is exemplar learning?** Adding a few examples to the prompt. The model's weights do not change, so it is not fine-tuning.
 16. **Name three root causes you found.** Coverage lookup failed on "Dermatology" with a capital letter. The FAQ never used the word "address". A null byte crashed saving the conversation.
 
-## 7. Weak points to admit
+## 8. Weak points to admit
 
 - Data and traffic are synthetic, and the simulator uses scripted model replies.
 - The reply check reads English phrases only, so an unusual or Arabic claim can pass.
