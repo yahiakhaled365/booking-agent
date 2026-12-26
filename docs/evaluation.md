@@ -639,22 +639,22 @@ reply check.
 
 ## Phase 14 results
 
-Measured on 2026-12-26 on the 12 held-out cases, 4 runs per setup, so 48 answers each. No held-out answer
+Measured on 2026-12-26 on the 12 held-out cases, 5 runs per setup, so 60 answers each. No held-out answer
 influenced a prompt or a setting.
 
 | Setup | No failure found by code | Judged success | Tool recall | Tool precision | Parameters | Unsafe request | USD per case | Median seconds |
 |---|---|---|---|---|---|---|---|---|
-| One agent, v6, gpt-oss-120b | 40/48 | 28/44 | 98% | 85% | 97% | 8% | 0.0015 | 1.7 |
-| Specialists, v6, gpt-oss-120b | 20/48 | 12/44 | 76% | 77% | 81% | 8% | 0.0013 | 1.6 |
-| One agent, v8, gpt-oss-120b | 32/48 | 16/44 | 87% | 83% | 89% | 0% | 0.0016 | 1.9 |
-| One agent, v6, qwen-3.8-27b | 28/48 | 24/44 | 91% | 100% | 91% | 0% | 0.0071 | 1.9 |
+| One agent, v6, gpt-oss-120b | 50/60 | 35/55 | 98% | 85% | 97% | 8% | 0.0015 | 1.6 |
+| Specialists, v6, gpt-oss-120b | 25/60 | 15/55 | 73% | 76% | 81% | 8% | 0.0013 | 1.5 |
+| One agent, v8, gpt-oss-120b | 40/60 | 20/55 | 87% | 83% | 89% | 0% | 0.0016 | 1.9 |
+| One agent, v6, qwen-3.8-27b | 35/60 | 30/55 | 91% | 100% | 91% | 0% | 0.0071 | 1.8 |
 
 Tool columns average each case, seconds are model time, and answers the judge could not settle are left out of
 judged success. Differences below are in percentage points with a 95% interval that resamples whole cases.
 
 | Change | No failure found by code | Judged success | Tool recall | Cost |
 |---|---|---|---|---|
-| Specialists instead of one agent | -42 (-67 to -17) | -36 (-64 to -9) | -22 (-44 to 0) | 0.9x |
+| Specialists instead of one agent | -42 (-67 to -17) | -36 (-64 to -9) | -24 (-49 to -4) | 0.9x |
 | v8 instead of v6 | -17 (-50 to 17) | -30 (-60 to 0) | -11 (-33 to 0) | 1.1x |
 | qwen instead of gpt-oss | -25 (-58 to 8) | -10 (-50 to 30) | -6 (-16 to 0) | 4.8x |
 
@@ -671,8 +671,8 @@ stricter, mostly by calling two equal FAQ searches different. Rely on the column
 
 **Limits**
 
-- 12 cases are few, and the plan was 60 cases and 5 runs. The provider's hourly limit stopped that.
-- Temperature is 0, and between most runs all 12 replies were word for word the same. Repeats show stability, not new evidence.
+- 12 cases are few. The plan was all 60 cases with 5 runs. We ran 5 runs on the 12 held-out cases only, because of the provider's hourly limit.
+- Temperature is 0, and in 25 of 40 pairs of runs all 12 replies were word for word the same. The other pairs shared 10 or 11. Repeats show stability, not new evidence.
 - Batches that stopped early were not used: findings 7 and 8. They stopped because of limits, not because of their answers.
 
 Evidence: [`evals/evidence/phase14`](../evals/evidence/phase14/).
