@@ -702,3 +702,22 @@ Linux capabilities and limits on memory and processes. The portal cannot reach
 the database. The MCP servers and database have no internet route. The API still
 has open outbound access because the model provider is remote. A filtering proxy
 would narrow that and is not included.
+
+## 55. Check for secrets before each commit and in CI
+
+`security/secrets_check.py` rejects a tracked `.env`, a filled secret in
+`.env.example` and any tracked file containing a value from the local `.env`.
+It prints names only. Gitleaks scans the full history in CI. Neither check is
+enough alone: Gitleaks earlier missed the reused database password, and CI
+never sees the local values. During this phase a local commit briefly held the
+provider key because it had been typed into the template too. Gitleaks found it
+before any push, and the unpushed commits were rebuilt without it.
+
+Turn the hook on once per clone with `git config core.hooksPath .githooks`.
+
+## 56. Compare security runs only when the benchmark is unchanged
+
+`security/compare.py` refuses different cases, scoring, detector, limits or
+settings, pairs identical trials and reports an exact McNemar test. With four
+baseline successes, removing all four gives p = 0.125. That is not
+statistically significant, and the report must say so.

@@ -1,0 +1,2 @@
+# Blank GRAFANA_PASSWORD assignment in an old template, reviewed in docs/security.md.
+d2de0ff883302f235ec06d3a96b9cb49150957e3:.env.example:generic-api-key:21

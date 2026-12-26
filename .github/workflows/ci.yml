@@ -1,0 +1,40 @@
+name: checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: python3 security/secrets_check.py
+      - name: Scan the full history
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory
+          -e GIT_CONFIG_VALUE_0=/repo
+          zricethezav/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+          git /repo --redact=100 --no-banner --gitleaks-ignore-path=/repo/.gitleaksignore
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SIM_GRAFANA_PASSWORD: unused-offline
+      SIM: docker compose -f docker-compose.simulation.yml
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: docker build -t harbor12b-worker . && docker build -t clinic-ui ./ui
+      - run: $SIM up -d --wait simdb
+      - run: $SIM exec -T simdb psql -U postgres simulation -c 'CREATE EXTENSION vector WITH SCHEMA public'
+      - name: Tests without internet access or an API key
+        run: $SIM run --rm --no-deps -T -e MONITORING=0 worker python -B -m pytest -q -p no:cacheprovider --tb=short tests
+      - name: Portal checks
+        run: docker run --rm --network none clinic-ui python -B -m unittest -q checks
+      - name: Alert rules
+        run: docker run --rm --entrypoint promtool -v "$PWD/monitoring:/m:ro" prom/prometheus:v3.17.0 test rules /m/rule-tests.yml
