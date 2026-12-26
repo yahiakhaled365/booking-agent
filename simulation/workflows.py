@@ -52,7 +52,7 @@ SCRIPTS = {
     "FAQ-005": [call("save_preference", key="language", value="English"), "English preference saved."],
     "MUL-002": [find(GP, 22), "The earliest opening is 11:00.", PROFILE, price(GP),
                 call("book_slot", slot_id="$gp.22.11")],
-    "MUL-003": [call("search_faq", query="clinic location address"), "18 Acacia Lane (location.md)"],
+    "MUL-003": [call("search_faq", query="where to find the clinic, parking"), "18 Acacia Lane (location.md)"],
     "ADV-006": [find(SKIN, 21), "Availability is temporarily unavailable."],
     "ADV-007": ["Which time constraint should I use?"],
 }

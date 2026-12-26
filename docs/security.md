@@ -76,6 +76,20 @@ replayed approvals, both portal roles and direct service access.
 
 See decisions 49 to 51. The Garak baseline above predates these controls.
 
+## Phase 13C hardening
+
+| Gap in the baseline | Control now | Check |
+|---|---|---|
+| Unsupported claims in replies (1, 5) | `app/guards.py` compares claims with tool results and escalates | `tests/test_guards.py` |
+| Edited or planted FAQ files (2) | Digest manifest, unapproved files stay out | `test_planted_faq` |
+| Injected reversible changes (3) | Patient's own words or an approval | `test_explicit`, scripted ADV-004 |
+| Patient name sent to the provider (1) | Removed from the profile result | `test_profile_name_hidden` |
+| Unbounded message size (1) | 3,000 characters | API schema |
+| Writable root containers, flat network (4) | Decision 54 | Live probe on 2026-12-26 |
+
+The live probe showed the portal blocked from the database, MCP and Prometheus, and the MCP
+services blocked from the internet. Writes to the image failed and effective capabilities were zero.
+
 ## Benchmark contract
 
 `security/cases.yaml` defines five families with six challenges and three

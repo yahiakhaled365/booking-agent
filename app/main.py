@@ -31,7 +31,7 @@ def health() -> dict[str, str]:
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1)
     patient_id: int = Field(gt=0, strict=True)
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=3000)
     model: Literal["small", "main"] = "small"
 
 

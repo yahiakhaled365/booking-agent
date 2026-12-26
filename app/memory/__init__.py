@@ -8,6 +8,8 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from rank_bm25 import BM25Plus
 
+from app import faq_digest
+
 FAQ_DIR = Path(__file__).resolve().parents[2] / "data" / "faq"
 STOP_WORDS = set("""
 a an the is am are be was were can could would will should do does did if as by i me my we
@@ -34,12 +36,12 @@ def embed(text: str) -> str:
 
 
 def sync_faq(db: Connection, folder: Path = FAQ_DIR) -> None:
-    """Match the index to the mounted files in the startup transaction."""
+    """Match the index to the approved files in the startup transaction."""
     if not folder.is_dir():
         raise FileNotFoundError(folder)
     existing = {doc_id: (title, body) for doc_id, title, body in
                 db.execute("SELECT id, title, body FROM faq_documents")}
-    for path in sorted(folder.glob("*.md")):
+    for path in faq_digest.approved(folder):
         text = path.read_text(encoding="utf-8-sig").strip()
         heading, _, content = text.partition("\n")
         title, body = heading.lstrip("# ").strip(), content.strip()

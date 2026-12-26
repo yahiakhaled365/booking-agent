@@ -32,8 +32,22 @@ x-agent: &agent
   PRICE_SMALL_IN: ${PRICE_SMALL_IN}
   PRICE_SMALL_OUT: ${PRICE_SMALL_OUT}
 
+# Application code never needs to write to its image, gain privileges or use Linux capabilities.
+x-locked: &locked
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  mem_limit: 1g
+
 services:
   db:
+    networks: [data]
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
@@ -49,6 +63,8 @@ services:
 
   # Owns migrations, seed data and grants, then exits before the services start.
   bootstrap:
+    <<: *locked
+    networks: [data]
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     command: ["python", "-m", "app.bootstrap"]
@@ -65,6 +81,8 @@ services:
         condition: service_healthy
 
   mcp:
+    <<: *locked
+    networks: [data, monitor]
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     command: ["python", "-m", "app.mcp_server"]
@@ -83,6 +101,8 @@ services:
       retries: 12
 
   coverage:
+    <<: *locked
+    networks: [data, monitor]
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     command: ["python", "-m", "app.mcp_server", "coverage"]
@@ -101,6 +121,8 @@ services:
       retries: 12
 
   api:
+    <<: *locked
+    networks: [data, monitor, front]
     build: .
     image: ${COMPOSE_PROJECT_NAME}-api
     environment:
@@ -123,6 +145,9 @@ services:
 
   # Tests, evaluations and account management. Not started by docker compose up.
   tools:
+    <<: *locked
+    mem_limit: 3g
+    networks: [data, monitor, front]
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     profiles: ["tools"]
@@ -146,6 +171,8 @@ services:
         condition: service_healthy
 
   ui:
+    <<: *locked
+    networks: [front]
     build: ./ui
     environment:
       API_URL: http://api:8000
@@ -161,12 +188,17 @@ services:
       retries: 15
 
   tempo:
+    networks: [monitor]
     extends: {file: monitoring/services.yml, service: tempo}
 
   loki:
+    networks: [monitor]
     extends: {file: monitoring/services.yml, service: loki}
 
   prometheus:
+    networks: [monitor]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     image: prom/prometheus:v3.17.0
     mem_limit: 512m
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
@@ -176,6 +208,9 @@ services:
       - metrics:/prometheus
 
   grafana:
+    networks: [monitor, viewer]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     image: grafana/grafana:13.4.1
     mem_limit: 512m
     ports:
@@ -195,6 +230,15 @@ services:
     volumes:
       - ./monitoring/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/dashboards:/etc/clinic:ro
+
+# Internal networks have no route to the internet. Only the API, the portal and the tools can leave.
+networks:
+  data:
+    internal: true
+  monitor:
+    internal: true
+  front:
+  viewer:
 
 volumes:
   metrics:

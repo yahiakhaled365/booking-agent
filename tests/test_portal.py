@@ -46,7 +46,7 @@ def script(monkeypatch: pytest.MonkeyPatch, tool: str, **args: object) -> Mock:
 
 def send(client: TestClient, mode: str = "guided") -> dict:
     """Send once and retry the same idempotency key."""
-    body = {"message": "Please make this change", "mode": mode, "request_id": str(uuid4())}
+    body = {"message": "Please remember Arabic", "mode": mode, "request_id": str(uuid4())}
     response = client.post("/me/chat", json=body)
     assert response.status_code == 200, response.text
     assert client.post("/me/chat", json=body).status_code == 409

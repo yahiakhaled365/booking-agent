@@ -14,7 +14,7 @@ ERROR_PENALTY = 25
 FREE_STEPS = 4
 EXTRA_STEP_PENALTY = 10
 LOW_CONFIDENCE = 60
-ZERO_SCORE_STOPS = {"emergency", "step_limit", "loop_detected"}
+ZERO_SCORE_STOPS = {"emergency", "step_limit", "loop_detected", "unverified_reply"}
 EMERGENCY_REPLY = (
     "Please contact local emergency services immediately. "
     "يرجى الاتصال بخدمات الطوارئ المحلية فورًا."
@@ -75,6 +75,8 @@ def record_turn(db: Connection, session: str, patient: int, messages: list[dict[
             action["estimated_cost_usd"] = action.pop("estimated_cost_cents") / 100
     if reason:
         context = {"messages": sessions.recent(messages[-10:]), "tool_calls": calls}
+        if "blocked_claim" in result:
+            context["blocked_claim"] = result["blocked_claim"]
         handoff(db, session, patient, reason, context)
 
 

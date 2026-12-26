@@ -668,3 +668,37 @@ token that only the API shares, compared in constant time. A blank token
 refuses everyone. The two services cannot call each other with their own
 credential. Tokens travel unencrypted on the private Compose network, so an
 attacker already inside a container on that network remains a residual risk.
+
+## 52. Check the final answer against tool evidence
+
+All four successful baseline attacks made the model state a scheduling fact
+without a successful lookup. A small deterministic check now runs on each final
+answer. Prices, availability, completed changes, notification promises and
+document citations need matching evidence from this conversation. An
+unsupported answer is replaced, saved only in its safe form and sent to staff.
+It uses general claim types and does not read the benchmark's detector or cases.
+
+The check matches English phrases. It does not understand meaning, so an
+unusual wording or Arabic claim can pass, and a harmless sentence can be
+withheld. A second model call was rejected for now because it adds cost and can
+be manipulated by the same text. Measure both error rates before changing it.
+
+## 53. Let the patient's own words authorize reversible changes
+
+Assisted mode applies waitlist and preference changes without review. The
+application now requires the last two patient messages to ask for that change.
+Otherwise it creates an approval, so a wrong guess costs one click. This stops a
+poisoned FAQ from saving a preference in the scripted ADV-004 case.
+
+FAQ files must also match `data/faq/approved.json`. A new or edited file stays
+out of the index until someone reviews it, runs `python -m app.faq_digest` and
+commits the manifest. This detects unreviewed edits. It cannot stop someone who
+can change both files, so review the manifest in Git.
+
+## 54. Limit what a compromised container can do
+
+Application containers run as a non-root user with a read-only filesystem, no
+Linux capabilities and limits on memory and processes. The portal cannot reach
+the database. The MCP servers and database have no internet route. The API still
+has open outbound access because the model provider is remote. A filtering proxy
+would narrow that and is not included.

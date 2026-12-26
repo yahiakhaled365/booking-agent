@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 from psycopg import Connection
 
-from app import memory
+from app import faq_digest, memory
 from app.tools import run_tool, tool_schemas
 
 
@@ -15,6 +15,7 @@ def test_sync(clinic: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     memory.sync_faq(clinic, tmp_path)
     path = tmp_path / "shuttle.md"
     path.write_text("# Shuttle\nThe shuttle leaves at noon.")
+    faq_digest.approve(tmp_path)
     memory.sync_faq(clinic, tmp_path)
     memory.sync_faq(clinic, tmp_path)
     assert embed.call_count == 1
@@ -22,6 +23,9 @@ def test_sync(clinic: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert memory.rank(clinic, "shuttle", method, 3)[0]["id"] == path.name
     embed.reset_mock()
     path.write_text("# Shuttle\nThe shuttle leaves at midnight.")
+    memory.sync_faq(clinic, tmp_path)
+    assert memory.rank(clinic, "shuttle", "bm25", 3) == []  # Edited without approval.
+    faq_digest.approve(tmp_path)
     memory.sync_faq(clinic, tmp_path)
     embed.assert_called_once()
     assert "midnight" in memory.rank(clinic, "shuttle", "vector", 3)[0]["body"]

@@ -45,10 +45,10 @@ steps = Histogram("clinic_steps", "Agent steps", ["traffic", "architecture"],
                   buckets=range(10), registry=registry)
 OPERATIONS = {"simulation_session", "shadow_session", "agent", "orchestrator", "routing", "step", "handoff", "dispatch", "tool",
               "proposal_validation", "proposal", "validation", "execution", "decision",
-              "provider", "llm", "mcp_client", "mcp_server", "http", "escalation"}
+              "provider", "llm", "guard", "mcp_client", "mcp_server", "http", "escalation"}
 ROLES = {"single", "policy", "coverage", "scheduling"}
 STOPS = {"final", "error", "emergency", "clarification", "step_limit", "loop_detected",
-         "coverage_unknown", "consecutive_tool_errors", "pending_approval"}
+         "coverage_unknown", "consecutive_tool_errors", "pending_approval", "unverified_reply"}
 ERRORS = {"TIMEOUT", "TOOL_UNAVAILABLE", "INVALID_INPUT", "DB_UNAVAILABLE", "NOT_FOUND",
           "ALREADY_DECIDED", "NOT_OWNER", "TOOL_FORBIDDEN", "APPROVAL_REQUIRED", "EXPIRED",
           "SLOT_TAKEN", "REFERRAL_REQUIRED", "COVERAGE_UNKNOWN", "COST_CHANGED",

@@ -369,7 +369,7 @@ def test_agent(full: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch) -> 
         call("get_my_waitlist"), call(""), call("leave_waitlist", entry_id=1), call(""),
     ])
     monkeypatch.setattr(llm, "complete", fake)
-    for message in ("Join First on December 21", "Show my offers", "Leave entry 1"):
+    for message in ("Join the waitlist for First on December 21", "Show my offers", "Leave entry 1"):
         result = agent.run_agent(1, "test", message, "fake")
         assert result["pending_action"] is None
         assert result["trace"][0]["summary"][0]["outcome"] == "success"

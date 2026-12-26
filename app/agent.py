@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import ValidationError
 from psycopg import Connection
 
-from app import telemetry, clock, escalation, llm, specialists, tools
+from app import telemetry, clock, escalation, guards, llm, specialists, tools
 from app.db import connect
 from app.memory import sessions
 from app.memory.preferences import canonical_value, prompt_block
@@ -78,7 +78,7 @@ def prepare_action(name: str, args: dict[str, Any], patient_id: int) -> llm.Mess
 
 
 def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[str],
-                role: str = "single") -> llm.Message:
+                messages: list[llm.Message], role: str = "single") -> llm.Message:
     """Validate proposals without ever running a write tool."""
     name = call["function"]["name"]
     raw = call["function"]["arguments"]
@@ -92,7 +92,8 @@ def handle_call(call: llm.Message, patient_id: int, session_id: str, seen: set[s
     seen.add(key)
     if role != "single" and name not in specialists.TOOLS[role]:
         return tools.ops.error("TOOL_FORBIDDEN", "Tool outside the assigned specialist's scope.")
-    if name in tools.WRITE_ACTIONS or (GUIDED.get() and name in REVERSIBLE):
+    if name in tools.WRITE_ACTIONS or (
+            name in REVERSIBLE and (GUIDED.get() or not guards.explicit(name, raw, messages))):
         return prepare_action(name, args, patient_id)
     return tools.run_tool(name, raw, patient_id, session_id=session_id)
 
@@ -124,6 +125,22 @@ def model_step(messages: list[llm.Message], patient: int, session: str, model: s
     return response
 
 
+@telemetry.observe("guard")
+def verified(reply: str, messages: list[llm.Message]) -> llm.Message:
+    """Withhold a final answer that makes a claim without evidence, and hand it to staff."""
+    claim = guards.unsupported(reply, messages)
+    if claim:
+        return {"stop_reason": "unverified_reply", "reply": guards.BLOCKED_REPLY, "blocked_claim": claim}
+    return {"stop_reason": "final", "reply": reply}
+
+
+def visible(name: str, result: llm.Message) -> str:
+    """Bound a tool result and drop the patient's name, which no decision needs."""
+    if name == "get_my_profile" and result["ok"]:
+        result = {**result, "data": {k: v for k, v in result["data"].items() if k != "name"}}
+    return json.dumps(result, ensure_ascii=False)[:1500]
+
+
 def run_steps(messages: list[llm.Message], patient_id: int, session_id: str, model: str,
               trace: list[llm.Message], route: specialists.Route) -> llm.Message:
     """Share one loop guard, failure streak and model budget across all roles."""
@@ -139,18 +156,18 @@ def run_steps(messages: list[llm.Message], patient_id: int, session_id: str, mod
             if not calls:
                 if not response["reply"].strip():
                     return {"stop_reason": "error", "reply": "The model returned no answer."}
-                return {"stop_reason": "final", "reply": response["reply"]}
+                return verified(response["reply"], messages)
             messages.append({"role": "assistant", "content": response["reply"], "tool_calls": calls})
             for call in calls:
                 name = call["function"]["name"]
                 with telemetry.node("dispatch", name) as fields:
-                    result = handle_call(call, patient_id, session_id, seen, trace[-1]["specialist"])
+                    result = handle_call(call, patient_id, session_id, seen, messages, trace[-1]["specialist"])
                     telemetry.outcome(fields, result)
                 trace[-1]["summary"].append(summarize(call, result))
                 if "stop_reason" in result:
                     return result
                 messages.append({"role": "tool", "tool_call_id": call["id"],
-                                 "content": json.dumps(result, ensure_ascii=False)[:1500]})
+                                 "content": visible(name, result)})
                 if name in tools.QUOTED_ACTIONS and result.get("error", {}).get("code") == "COVERAGE_UNKNOWN":
                     return {"stop_reason": "coverage_unknown", "reply": result["error"]["message"]}
                 consecutive = 0 if result["ok"] else consecutive + 1
