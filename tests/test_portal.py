@@ -8,8 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import llm
+from app import accounts, llm
 from app.main import app
+
+PASSWORD = "synthetic-" + uuid4().hex
 
 
 @pytest.fixture
@@ -24,6 +26,13 @@ def login(client: TestClient, patient: int = 2, resume: bool = True) -> dict:
     result = client.post("/demo/session", json={"patient_id": patient, "resume": resume}).json()
     client.headers["X-Session-Token"] = result["token"]
     return result
+
+
+def staff_token(client: TestClient, clinic: Connection) -> str:
+    """Create one individual staff account as the database owner and sign in."""
+    accounts.replace(clinic, "nurse.one", PASSWORD, None)
+    clinic.commit()
+    return client.post("/staff/login", json={"username": "nurse.one", "password": PASSWORD}).json()["token"]
 
 
 def script(monkeypatch: pytest.MonkeyPatch, tool: str, **args: object) -> Mock:
@@ -154,14 +163,14 @@ def test_staff_resolution(client: TestClient, clinic: Connection, monkeypatch: p
     """A resolution is authorized, atomic, audited and independent of appointment changes."""
     login(client)
     client.post("/me/chat", json={"message": "Emergency", "request_id": str(uuid4())})
-    key = uuid4().hex
-    monkeypatch.setenv("STAFF_ACCESS_KEY", key)
-    headers = {"X-Staff-Key": key}
+    headers = {"X-Staff-Token": staff_token(client, clinic)}
     case, = client.get("/staff/cases", headers=headers).json()
     assert case["requests"] == ["Emergency"] and case["events"]
     path = f"/staff/cases/{case['id']}/resolve"
     assert client.post(path, json={"note": "Reviewed"}).status_code == 403
     for code in (200, 409):
         assert client.post(path, headers=headers, json={"note": "Reviewed"}).status_code == code
-    assert clinic.execute("SELECT count(*) FROM audit_log WHERE event='staff_resolved'").fetchone() == (1,)
+    assert clinic.execute("SELECT detail->>'staff' FROM audit_log WHERE event='staff_resolved'").fetchall() == [
+        ("nurse.one",)]
+    assert clinic.execute("SELECT 1 FROM access_log WHERE event='cases_viewed' AND username='nurse.one'").fetchone()
     assert clinic.execute("SELECT count(*) FROM pending_actions").fetchone() == (0,)

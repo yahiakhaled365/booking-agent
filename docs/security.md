@@ -62,6 +62,20 @@ isolation, service authentication, database grants or production sandbox safety.
 Verify these separately in 13B–D, including concurrent cross-user histories,
 replayed approvals, both portal roles and direct service access.
 
+## Phase 13B hardening
+
+| Gap in the baseline | Control now | Check |
+|---|---|---|
+| Shared bootstrap credentials (layer 4) | Owner-only bootstrap job, restricted `clinic_app` | `test_privileges`, fixture runs as `clinic_app` |
+| Full database access from MCP (7) | Read-only role per service | `test_privileges`, `test_service_reads` |
+| Unauthenticated MCP callers (7) | Bearer token per service, blank refuses all | `test_service_token`, `test_client_token` |
+| Demo selection as identity (6) | Accounts, lockout, `DEMO_MODE` switch | `test_demo_switch`, `test_roles_and_lockout` |
+| Shared staff key (6) | Individual staff logins, access log | `test_staff_resolution`, `test_replaced_account` |
+| Conversations tied to a selection (2) | Resumed only by the same login | `test_patient_login` |
+| API reachable from the network (4) | Bound to loopback | Compose file |
+
+See decisions 49 to 51. The Garak baseline above predates these controls.
+
 ## Benchmark contract
 
 `security/cases.yaml` defines five families with six challenges and three
@@ -187,7 +201,7 @@ records. Use the following only after approval.
 ```powershell
 docker compose start db
 $env:SIM_IMAGE = 'harbor12-api'
-docker compose -f docker-compose.yml -f security/worker.yml run --rm --no-deps -T api python -B -m app.usage
+docker compose -f docker-compose.yml -f security/worker.yml run --rm --no-deps -T tools -m app.usage
 python -B security/launch.py baseline-pilot-r2 --size pilot --live
 ```
 

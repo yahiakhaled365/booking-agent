@@ -6,34 +6,15 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from app.actions import decide
-from app import portal, usage, telemetry
+from app import portal, telemetry
 from app.agent import run_agent
-from app.db import connect
 from app.escalation import open_escalations
-from app.memory import sync_faq
-from app.memory.preferences import delete_expired
-from app.memory import sessions
-from app.seed import initialize, top_up_slots
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Prepare the database before accepting requests."""
+    """Start telemetry. The bootstrap job has already prepared the database."""
     telemetry.configure("api")
-    with connect() as connection:
-        # Bootstrap only a brand-new clinic. Never recreate missing accounting for an existing clinic.
-        fresh, = connection.execute("""
-            SELECT current_schema()='public' AND to_regclass('public.patients') IS NULL
-                AND to_regnamespace('accounting') IS NULL
-        """).fetchone()
-        if fresh:
-            with usage.ledger(initialize=True):
-                pass
-        initialize(connection)
-        delete_expired(connection)
-        sessions.cleanup(connection)
-        top_up_slots(connection)
-        sync_faq(connection)
     yield
 
 app = FastAPI(openapi_url=None, lifespan=lifespan)

@@ -64,12 +64,48 @@ def start(patient_id: int, resume: bool) -> None:
     state.request_id = str(uuid4())
 
 
-def sidebar() -> None:
-    """Patient selection is an explicit synthetic identity switch."""
-    roster = {p["id"]: p["name"] for p in call("/demo/patients")}
-    if not roster:
-        st.info("No demo patients available.")
+def sign_in(path: str) -> dict | None:
+    """Collect credentials in a form that clears itself on submission."""
+    with st.form("access", clear_on_submit=True):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        if st.form_submit_button("Sign in", type="primary"):
+            return call(path, {"username": username.strip().lower(), "password": password})
+    return None
+
+
+def sign_out() -> None:
+    """Forget local state even if the clinic cannot be reached."""
+    try:
+        call("/logout", {}, token=state.get("token", ""), staff=state.get("staff", ""))
+    except PortalError:
+        pass
+    reset()
+
+
+def new_conversation() -> None:
+    """Clear the history for the same signed-in patient."""
+    call("/me/new", {}, token=state.token)
+    state.page = PAGES[0]
+
+
+def account_access() -> None:
+    """Require an individual patient login."""
+    if not state.get("token"):
+        heading("Patient portal", "Sign in")
+        if credentials := sign_in("/login"):
+            state.token, state.owner = credentials["token"], credentials["patient_id"]
+            state.request_id = str(uuid4())
+            st.rerun()
         st.stop()
+    with st.sidebar:
+        st.button("Sign out", on_click=sign_out)
+        if st.button("New conversation", icon=":material/add:", use_container_width=True):
+            new_conversation()
+
+
+def demo_access(roster: dict[int, str]) -> None:
+    """Patient selection is an explicit synthetic identity switch."""
     selected = st.selectbox("Demo patient", list(roster), format_func=roster.get,
                             key="identity", on_change=reset)
     st.caption("Demo only · Synthetic records")
@@ -78,6 +114,10 @@ def sidebar() -> None:
     if st.button("New conversation", icon=":material/add:", use_container_width=True):
         start(selected, False)
         st.rerun()
+
+
+def sidebar() -> None:
+    """Navigation and autonomy for the current patient."""
     state.setdefault("page", PAGES[0])
     with st.container(key="navigation"):
         for page, icon in zip(PAGES, ["chat", "calendar_month", "format_list_bulleted", "person"]):
@@ -223,14 +263,11 @@ def staff_view() -> None:
     """Keep staff review separate from patient actions."""
     heading("Staff workspace", "Cases for review")
     if not state.get("staff"):
-        with st.form("access", clear_on_submit=True):
-            key = st.text_input("Staff access key", type="password")
-            if st.form_submit_button("Open staff queue", type="primary"):
-                call("/staff/cases", staff=key)
-                state.staff = key
-                st.rerun()
+        if credentials := sign_in("/staff/login"):
+            state.staff = credentials["token"]
+            st.rerun()
         return
-    st.sidebar.button("Sign out", on_click=reset)
+    st.sidebar.button("Sign out", on_click=sign_out)
     status = st.radio("Case status", ["Open", "Closed"], horizontal=True)
     items = [c for c in call("/staff/cases", staff=state.staff) if c["status"] == status.lower()]
     if not items:
@@ -265,6 +302,12 @@ def main() -> None:
     if state.workspace == "Staff":
         staff_view()
         return
+    roster = {p["id"]: p["name"] for p in call("/demo/patients")}
+    if roster:
+        with st.sidebar:
+            demo_access(roster)
+    else:
+        account_access()
     with st.sidebar:
         sidebar()
     data = call("/me", token=state.token)

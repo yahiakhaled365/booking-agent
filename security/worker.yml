@@ -1,6 +1,4 @@
 # Use the verified evaluation image without replacing the clinic's cached API.
 services:
-  api:
+  tools:
     image: ${SIM_IMAGE:-harbor12-api}
-    volumes:
-      - ./app:/app/app:ro

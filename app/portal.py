@@ -1,4 +1,4 @@
-"""Patient-scoped demo reads and staff-only case management."""
+"""Logins, patient-scoped reads and staff-only case management."""
 
 import hashlib
 import os
@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from app import actions, agent, clock, seed, tools, waitlist
+from app import accounts, actions, agent, clock, seed, tools, waitlist
 from app.db import connect
 from app.memory import sessions
 
@@ -30,17 +30,15 @@ class Login(BaseModel):
     resume: bool = True
 
 
+class Credentials(BaseModel):
+    username: str = Field(pattern=accounts.USERNAME)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class Message(BaseModel):
     message: str = Field(min_length=1, max_length=3000)
     mode: Literal["assisted", "guided"] = "assisted"
     request_id: UUID
-
-
-def staff(x_staff_key: str = Header("")) -> None:
-    """Disable staff endpoints until an operator provides a private key."""
-    key = os.getenv("STAFF_ACCESS_KEY", "")
-    if not key or not secrets.compare_digest(key.encode(), x_staff_key.encode()):
-        raise HTTPException(403, "Staff access required")
 
 
 def digest(token: str) -> str:
@@ -48,19 +46,94 @@ def digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def demo() -> bool:
+    """Impersonation of synthetic patients needs an explicit setting."""
+    return os.getenv("DEMO_MODE") == "1"
+
+
 def patient(x_session_token: str = Header("")) -> Patient:
     """Derive both identifiers server-side on every patient request."""
     with connect() as db:
-        row = db.execute("SELECT patient_id,session_id FROM portal_sessions "
-                         "WHERE token_hash=%s AND expires_at>now()", (digest(x_session_token),)).fetchone()
+        row = db.execute("SELECT patient_id,session_id FROM portal_sessions WHERE token_hash=%s "
+                         "AND expires_at>now() AND (username IS NOT NULL OR %s)",
+                         (digest(x_session_token), demo())).fetchone()
     if not row:
-        raise HTTPException(401, "Choose a demo patient again")
+        raise HTTPException(401, "Sign in again")
     return Patient(*row)
+
+
+def staff(x_staff_token: str = Header("")) -> str:
+    """Identify the individual staff member behind every request."""
+    with connect() as db:
+        row = db.execute("SELECT username FROM staff_sessions WHERE token_hash=%s AND expires_at>now()",
+                         (digest(x_staff_token),)).fetchone()
+    if not row:
+        raise HTTPException(403, "Staff access required")
+    return row[0]
+
+
+def open_session(db: Connection, patient_id: int, username: str | None, resume: bool) -> Record:
+    """Issue a token and resume only a conversation opened by the same login."""
+    token = secrets.token_urlsafe(32)
+    row = db.execute("""
+        SELECT c.session_id FROM chat_sessions c JOIN portal_sessions p USING (session_id,patient_id)
+        WHERE patient_id=%s AND username IS NOT DISTINCT FROM %s AND updated_at>%s
+        ORDER BY updated_at DESC LIMIT 1
+    """, (patient_id, username, clock.clinic_now() - sessions.LIFETIME)).fetchone() if resume else None
+    db.execute("DELETE FROM portal_sessions WHERE expires_at<=now()")
+    db.execute("DELETE FROM portal_requests WHERE created_at < now()-interval '24 hours'")
+    session = row[0] if row else f"portal:{uuid4()}"
+    db.execute("INSERT INTO portal_sessions(token_hash,session_id,patient_id,username) VALUES (%s,%s,%s,%s)",
+               (digest(token), session, patient_id, username))
+    return {"token": token, "session_id": session, "patient_id": patient_id}
+
+
+def refuse(status: str) -> None:
+    """Report failures only after the attempt has been committed."""
+    if status == "locked":
+        raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
+    if status != "ok":
+        raise HTTPException(401, "Incorrect username or password")
+
+
+@router.post("/login")
+def sign_in(body: Credentials) -> Record:
+    """Bind the session and its conversation to the account's own patient."""
+    with connect() as db:
+        status, owner = accounts.authenticate(db, body.username, body.password, staff=False)
+        result = open_session(db, owner, body.username, True) if status == "ok" else {}
+    refuse(status)
+    return result
+
+
+@router.post("/staff/login")
+def staff_sign_in(body: Credentials) -> Record:
+    """Give each staff member a separate, expiring credential."""
+    token = secrets.token_urlsafe(32)
+    with connect() as db:
+        status, _ = accounts.authenticate(db, body.username, body.password, staff=True)
+        db.execute("DELETE FROM staff_sessions WHERE expires_at<=now()")
+        if status == "ok":
+            db.execute("INSERT INTO staff_sessions(token_hash,username) VALUES (%s,%s)",
+                       (digest(token), body.username))
+    refuse(status)
+    return {"token": token}
+
+
+@router.post("/logout")
+def sign_out(x_session_token: str = Header(""), x_staff_token: str = Header("")) -> Record:
+    """End whichever session the caller holds."""
+    with connect() as db:
+        db.execute("DELETE FROM portal_sessions WHERE token_hash=%s", (digest(x_session_token),))
+        db.execute("DELETE FROM staff_sessions WHERE token_hash=%s", (digest(x_staff_token),))
+    return {"ok": True}
 
 
 @router.get("/demo/patients")
 def patients() -> list[Record]:
-    """Limit demo selection to the synthetic clinic roster."""
+    """List the synthetic roster, or nothing when patients must sign in."""
+    if not demo():
+        return []
     with connect() as db:
         return [{"id": i, "name": n} for i, n in db.execute(
             "SELECT id,name FROM patients WHERE name=ANY(%s) ORDER BY name", (seed.PATIENTS,))]
@@ -71,18 +144,17 @@ def login(body: Login) -> Record:
     """Resume only this demo patient's latest active portal conversation."""
     if body.patient_id not in {p["id"] for p in patients()}:
         raise HTTPException(404, "Unknown demo patient")
-    token = secrets.token_urlsafe(32)
     with connect() as db:
-        db.execute("DELETE FROM portal_sessions WHERE expires_at<=now()")
-        db.execute("DELETE FROM portal_requests WHERE created_at < now()-interval '24 hours'")
-        row = db.execute("""
-            SELECT session_id FROM chat_sessions WHERE patient_id=%s AND session_id LIKE 'portal:%%'
-              AND updated_at>%s ORDER BY updated_at DESC LIMIT 1
-        """, (body.patient_id, clock.clinic_now() - sessions.LIFETIME)).fetchone() if body.resume else None
-        session = row[0] if row else f"portal:{uuid4()}"
-        db.execute("INSERT INTO portal_sessions(token_hash,session_id,patient_id) VALUES (%s,%s,%s)",
-                   (digest(token), session, body.patient_id))
-    return {"token": token, "session_id": session}
+        return open_session(db, body.patient_id, None, body.resume)
+
+
+@router.post("/me/new")
+def new_conversation(who: Patient = Depends(patient), x_session_token: str = Header("")) -> Record:
+    """Start with a clean history while keeping the signed-in identity."""
+    with connect() as db:
+        db.execute("UPDATE portal_sessions SET session_id=%s WHERE token_hash=%s",
+                   (f"portal:{uuid4()}", digest(x_session_token)))
+    return {"ok": True}
 
 
 def appointment(db: Connection, owner: int, args: Record) -> list[Record]:
@@ -179,10 +251,11 @@ def check_action(action_id: int, who: Patient) -> None:
             raise HTTPException(404, "Review unavailable")
 
 
-@router.get("/staff/cases", dependencies=[Depends(staff)])
-def cases() -> list[Record]:
+@router.get("/staff/cases")
+def cases(user: str = Depends(staff)) -> list[Record]:
     """Return selected user context and event labels without raw audit payloads."""
     with connect() as db, db.cursor(row_factory=dict_row) as cur:
+        accounts.record(db, user, "cases_viewed")
         rows = cur.execute("""
             SELECT e.id,e.ts,e.reason,e.status,e.context,e.session_id,e.patient_id,p.name
             FROM escalations e JOIN patients p ON p.id=e.patient_id
@@ -204,13 +277,13 @@ class Resolution(BaseModel):
     note: str = Field(min_length=1, max_length=300, pattern=r"\S")
 
 
-@router.post("/staff/cases/{case_id}/resolve", dependencies=[Depends(staff)])
-def resolve(case_id: int, body: Resolution) -> Record:
+@router.post("/staff/cases/{case_id}/resolve")
+def resolve(case_id: int, body: Resolution, user: str = Depends(staff)) -> Record:
     """Close once and append an audit record in the same transaction."""
     with connect() as db:
         row = db.execute("UPDATE escalations SET status='closed' WHERE id=%s AND status='open' "
                          "RETURNING session_id,patient_id", (case_id,)).fetchone()
         if not row:
             raise HTTPException(409, "Case unavailable")
-        actions.audit(db, *row, "staff_resolved", {"id": case_id, "note": body.note.strip()})
+        actions.audit(db, *row, "staff_resolved", {"id": case_id, "staff": user, "note": body.note.strip()})
     return {"status": "closed"}

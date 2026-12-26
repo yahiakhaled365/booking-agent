@@ -1,4 +1,3 @@
-import asyncio
 import json
 from datetime import timedelta
 from unittest.mock import Mock
@@ -7,8 +6,7 @@ import pytest
 from psycopg import Connection
 
 from app import agent, clock, llm
-from app.main import app, lifespan
-from app.memory.preferences import prompt_block
+from app.memory.preferences import delete_expired, prompt_block
 from app.tools import run_tool, tool_schemas
 from app.tools.operations import Result
 
@@ -80,20 +78,15 @@ def test_rejected_arguments(clinic: Connection) -> None:
 
 
 def test_expiry_and_startup(clinic: Connection, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ignore a row exactly at expiry and remove it on the next API startup."""
+    """Ignore a row exactly at expiry and remove it in the next bootstrap run."""
     assert save("language", "Arabic")["ok"]
     expiry = clock.clinic_now() + timedelta(days=90)
     monkeypatch.setattr(clock, "clinic_now", lambda: expiry)
     assert prompt_block(1) == ""
     assert clinic.execute("SELECT count(*) FROM patient_memory").fetchone() == (1,)
     assert save("preferred_weekday", "Monday", 2)["ok"]
-
-    async def start() -> None:
-        """Run FastAPI startup against the isolated schema."""
-        async with lifespan(app):
-            assert clinic.execute("SELECT patient_id FROM patient_memory").fetchall() == [(2,)]
-
-    asyncio.run(start())
+    delete_expired(clinic)
+    assert clinic.execute("SELECT patient_id FROM patient_memory").fetchall() == [(2,)]
 
 
 def fake_save(monkeypatch: pytest.MonkeyPatch, value: str) -> Mock:

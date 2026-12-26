@@ -1,4 +1,6 @@
 import asyncio
+import os
+import secrets
 import sys
 from typing import Any
 
@@ -15,6 +17,7 @@ from app import telemetry
 from app.tools import TOOLS, database_attempt
 from app.tools import operations as ops
 
+TOKENS = {"mcp": "MCP_TOKEN", "coverage": "COVERAGE_MCP_TOKEN"}
 SERVICES = {
     "mcp": (8001, "check_availability"),
     "coverage": (8002, "check_coverage"),
@@ -73,12 +76,27 @@ def http_app(manager: StreamableHTTPSessionManager) -> ASGIApp:
     return handle
 
 
+def authenticated(app: ASGIApp, token: str) -> ASGIApp:
+    """Refuse callers without this service's own token. A blank token refuses everyone."""
+    expected = f"Bearer {token}".encode()
+
+    async def handle(scope: Scope, receive: Receive, send: Send) -> None:
+        """Leave only the health probe open."""
+        given = dict(scope["headers"]).get(b"authorization", b"")
+        if scope["path"] == "/health" or (token and secrets.compare_digest(given, expected)):
+            await app(scope, receive, send)
+        else:
+            await PlainTextResponse("Unauthorized", status_code=401)(scope, receive, send)
+
+    return handle
+
+
 async def main() -> None:
     """Run the manager for the lifetime of the internal HTTP listener."""
     service = sys.argv[1] if len(sys.argv) > 1 else "mcp"
     port, _ = SERVICES[service]
     manager = make_manager(service)
-    app = telemetry.Requests(http_app(manager), service)
+    app = telemetry.Requests(authenticated(http_app(manager), os.getenv(TOKENS[service], "")), service)
     config = uvicorn.Config(app, host="0.0.0.0", port=port,
                             lifespan="off", access_log=False, log_level="warning")
     telemetry.configure(service)

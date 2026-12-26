@@ -15,6 +15,7 @@ class PortalTests(unittest.TestCase):
                                  "valid_referrals": []}, "history": [], "feedback": None,
                      "preferences": {}, "actions": [], "visits": [], "waitlist": []}
         self.posts = []
+        self.roster = [{"name": "First", "id": 1}, {"name": "Second", "id": 2}]
         for target in ("reviews.call", "client.call"):
             mock = patch(target, side_effect=self.call)
             mock.start()
@@ -25,13 +26,15 @@ class PortalTests(unittest.TestCase):
     def call(self, path: str, body: dict | None = None, **credentials: str) -> object:
         """Simulate HTTP responses and remember explicit writes."""
         if path == "/demo/patients":
-            return [{"name": "First", "id": 1}, {"name": "Second", "id": 2}]
+            return self.roster
         if path == "/demo/session":
             return {"token": str(body["patient_id"])}
         if path == "/me":
             return self.data
         if path == "/staff/cases":
             return []
+        if path in ("/login", "/staff/login"):
+            return {"token": path, "patient_id": 7}
         self.posts.append((path, body))
         return {"ok": True}
 
@@ -60,6 +63,34 @@ class PortalTests(unittest.TestCase):
         self.ui.radio(key="workspace").set_value("Staff").run()
         self.assertNotIn("token", self.ui.session_state.filtered_state)
         self.assertFalse(self.ui.exception)
+
+    def sign_in(self) -> None:
+        """Complete the visible credential form."""
+        self.ui.text_input[0].set_value(" Amal ")
+        self.ui.text_input[1].set_value("synthetic")
+        self.click("Sign in")
+
+    def test_accounts(self) -> None:
+        """Without demo mode the portal shows nothing until a patient signs in."""
+        self.roster = []
+        self.ui = AppTest.from_file("home.py").run()
+        self.assertFalse(self.ui.selectbox)
+        self.assertFalse(self.ui.chat_input)
+        self.sign_in()
+        self.assertEqual(self.ui.session_state["owner"], 7)
+        self.assertTrue(self.ui.chat_input)
+        self.click("New conversation")
+        self.click("Sign out")
+        self.assertEqual([path for path, _ in self.posts], ["/me/new", "/logout"])
+        self.assertNotIn("token", self.ui.session_state.filtered_state)
+
+    def test_staff_account(self) -> None:
+        """Staff use the separate login and sign out on the server too."""
+        self.ui.radio(key="workspace").set_value("Staff").run()
+        self.sign_in()
+        self.assertEqual(self.ui.session_state["staff"], "/staff/login")
+        self.click("Sign out")
+        self.assertNotIn("staff", self.ui.session_state.filtered_state)
 
     def test_new_chat(self) -> None:
         """A fresh conversation keeps the patient's current choice of autonomy."""

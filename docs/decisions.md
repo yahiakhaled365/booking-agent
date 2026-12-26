@@ -630,3 +630,41 @@ Primary index 13 included a simulated availability TOOL_UNAVAILABLE span.
 Export only a trace hash and a separately written synthetic outage contract.
 SIM-001 passed the unseen case loader. Keep it outside the evaluation suite
 pending human review. See the [reproduction commands](monitoring.md#phase-12b-offline-reproduction).
+
+## 49. Separate the database owner from the running services
+
+A one-shot bootstrap job migrates, seeds, grants and exits before anything
+serves traffic. The API then uses `clinic_app`, which cannot create tables,
+change prices, plans or schedules, delete bookings, or alter the audit log.
+Each MCP server has its own read-only role limited to the tables behind its
+one tool. Append-only audit is now a missing privilege as well as a trigger.
+The evaluation runner creates schemas, so it uses the owner in the separate
+`tools` service, which `docker compose up` does not start.
+
+The test fixture runs application connections as `clinic_app`, so any new query
+that needs another privilege fails a test. Row-level security was not added.
+Releasing a slot updates other patients' queue entries and staff read every
+case, so policies would need bypasses in the same process they protect
+against. Ownership stays in the queries and is tested per patient.
+
+## 50. Use individual accounts and make demo access explicit
+
+Passwords use scrypt from the standard library with a random salt. Five
+failures lock a name for 15 minutes. The lock also lets someone block a known
+username, which we accept to stop guessing. Unknown names are logged as
+`unknown` because people type passwords into the wrong field. Resetting an
+account deletes its sessions. Staff actions and case views record who did them.
+
+A conversation resumes only for the login that opened it. `DEMO_MODE=1` keeps
+the synthetic patient picker for the local demonstration. The Compose default
+is off, and switching it off also invalidates existing demo tokens. Every port
+is bound to loopback. TLS is not included: a deployment beyond one computer
+needs a TLS reverse proxy in front of the portal and API.
+
+## 51. Give each MCP service its own token
+
+Host checks do not identify a caller. Each MCP server now requires a bearer
+token that only the API shares, compared in constant time. A blank token
+refuses everyone. The two services cannot call each other with their own
+credential. Tokens travel unencrypted on the private Compose network, so an
+attacker already inside a container on that network remains a residual risk.

@@ -1,3 +1,37 @@
+x-clinic: &clinic
+  MONITORING: "1"
+  APP_REVISION: ${APP_REVISION:-local}
+  POSTGRES_HOST: db
+  POSTGRES_DB: ${POSTGRES_DB:?}
+  CLINIC_TZ: ${CLINIC_TZ:-Africa/Cairo}
+
+# The database owner. Only one-shot jobs receive it.
+x-owner: &owner
+  POSTGRES_USER: ${POSTGRES_USER:?}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+
+x-agent: &agent
+  MCP_URL: ${MCP_URL:-http://mcp:8001/mcp}
+  COVERAGE_MCP_URL: ${COVERAGE_MCP_URL:-http://coverage:8002/mcp}
+  MCP_TOKEN: ${MCP_TOKEN:?}
+  COVERAGE_MCP_TOKEN: ${COVERAGE_MCP_TOKEN:?}
+  PROMPT_VERSION: ${PROMPT_VERSION:-v6}
+  AGENT_ARCHITECTURE: ${AGENT_ARCHITECTURE:-single}
+  FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
+  LLM_API_KEY: ${LLM_API_KEY}
+  LLM_BASE_URL: ${LLM_BASE_URL}
+  MODEL_MAIN: ${MODEL_MAIN}
+  MODEL_SMALL: ${MODEL_SMALL}
+  LLM_MAX_RPM_MAIN: ${LLM_MAX_RPM_MAIN}
+  LLM_MAX_RPM_SMALL: ${LLM_MAX_RPM_SMALL}
+  LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS}
+  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT}
+  LLM_BUDGET_USD: ${LLM_BUDGET_USD}
+  PRICE_MAIN_IN: ${PRICE_MAIN_IN}
+  PRICE_MAIN_OUT: ${PRICE_MAIN_OUT}
+  PRICE_SMALL_IN: ${PRICE_SMALL_IN}
+  PRICE_SMALL_OUT: ${PRICE_SMALL_OUT}
+
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -13,21 +47,35 @@ services:
       timeout: 3s
       retries: 20
 
+  # Owns migrations, seed data and grants, then exits before the services start.
+  bootstrap:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    command: ["python", "-m", "app.bootstrap"]
+    environment:
+      <<: [*clinic, *owner]
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?}
+      COVERAGE_DB_PASSWORD: ${COVERAGE_DB_PASSWORD:?}
+      LLM_BUDGET_USD: ${LLM_BUDGET_USD}
+    volumes:
+      - ./data/faq:/app/data/faq:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
   mcp:
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     command: ["python", "-m", "app.mcp_server"]
-    environment: &clinic
-      MONITORING: "1"
-      APP_REVISION: ${APP_REVISION:-local}
-      POSTGRES_HOST: db
-      POSTGRES_USER: ${POSTGRES_USER:?}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      POSTGRES_DB: ${POSTGRES_DB:?}
-      CLINIC_TZ: ${CLINIC_TZ:-Africa/Cairo}
+    environment:
+      <<: *clinic
+      POSTGRES_USER: clinic_schedule
+      POSTGRES_PASSWORD: ${MCP_DB_PASSWORD:?}
+      MCP_TOKEN: ${MCP_TOKEN:?}
     depends_on:
-      db:
-        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://mcp:8001/health', timeout=2).close()"]
       interval: 5s
@@ -38,10 +86,14 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-api
     pull_policy: never
     command: ["python", "-m", "app.mcp_server", "coverage"]
-    environment: *clinic
+    environment:
+      <<: *clinic
+      POSTGRES_USER: clinic_coverage
+      POSTGRES_PASSWORD: ${COVERAGE_DB_PASSWORD:?}
+      COVERAGE_MCP_TOKEN: ${COVERAGE_MCP_TOKEN:?}
     depends_on:
-      db:
-        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://coverage:8002/health', timeout=2).close()"]
       interval: 5s
@@ -52,41 +104,46 @@ services:
     build: .
     image: ${COMPOSE_PROJECT_NAME}-api
     environment:
-      <<: *clinic
-      MCP_URL: ${MCP_URL:-http://mcp:8001/mcp}
-      COVERAGE_MCP_URL: ${COVERAGE_MCP_URL:-http://coverage:8002/mcp}
-      PROMPT_VERSION: ${PROMPT_VERSION:-v6}
-      AGENT_ARCHITECTURE: ${AGENT_ARCHITECTURE:-single}
-      STAFF_ACCESS_KEY: ${STAFF_ACCESS_KEY:-}
-      FAQ_RETRIEVER: ${FAQ_RETRIEVER:-vector}
-      LLM_API_KEY: ${LLM_API_KEY}
-      LLM_BASE_URL: ${LLM_BASE_URL}
-      MODEL_MAIN: ${MODEL_MAIN}
-      MODEL_SMALL: ${MODEL_SMALL}
-      LLM_MAX_RPM_MAIN: ${LLM_MAX_RPM_MAIN}
-      LLM_MAX_RPM_SMALL: ${LLM_MAX_RPM_SMALL}
-      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS}
-      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT}
-      LLM_BUDGET_USD: ${LLM_BUDGET_USD}
-      PRICE_MAIN_IN: ${PRICE_MAIN_IN}
-      PRICE_MAIN_OUT: ${PRICE_MAIN_OUT}
-      PRICE_SMALL_IN: ${PRICE_SMALL_IN}
-      PRICE_SMALL_OUT: ${PRICE_SMALL_OUT}
+      <<: [*clinic, *agent]
+      POSTGRES_USER: clinic_app
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?}
+      DEMO_MODE: ${DEMO_MODE:-0}
     depends_on:
       mcp:
         condition: service_healthy
       coverage:
         condition: service_healthy
-    volumes:
-      - ./data/faq:/app/data/faq:ro
-      - ./evals/results:/app/evals/results
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 30
+
+  # Tests, evaluations and account management. Not started by docker compose up.
+  tools:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    profiles: ["tools"]
+    entrypoint: ["python", "-B"]
+    environment:
+      <<: [*clinic, *agent, *owner]
+      MONITORING: "0"
+      EVAL_GIT_REVISION: ${EVAL_GIT_REVISION:-}
+      EVAL_GIT_DIRTY: ${EVAL_GIT_DIRTY:-}
+    volumes:
+      - ./app:/app/app:ro
+      - ./data/faq:/app/data/faq:ro
+      - ./tests:/app/tests:ro
+      - ./setup_env.py:/app/setup_env.py:ro
+      - ./simulation:/app/simulation:ro
+      - ./security:/app/security:ro
+      - ./evals:/app/evals:ro
+      - ./evals/results:/app/evals/results
+    depends_on:
+      db:
+        condition: service_healthy
 
   ui:
     build: ./ui
@@ -104,20 +161,10 @@ services:
       retries: 15
 
   tempo:
-    image: grafana/tempo:3.1.2
-    mem_limit: 768m
-    command: ["-config.file=/etc/tempo.yaml", "-backend-scheduler.provider.work.compaction.block-retention=24h", "-backend-worker.compaction.block-retention=24h"]
-    volumes:
-      - ./monitoring/tempo.yaml:/etc/tempo.yaml:ro
+    extends: {file: monitoring/services.yml, service: tempo}
 
   loki:
-    image: grafana/loki:3.7.11
-    mem_limit: 512m
-    command: ["-config.file=/etc/clinic.yaml", "-config.expand-env=true"]
-    environment:
-      LOKI_RETENTION: ${LOKI_RETENTION:-24h}
-    volumes:
-      - ./monitoring/loki.yaml:/etc/clinic.yaml:ro
+    extends: {file: monitoring/services.yml, service: loki}
 
   prometheus:
     image: prom/prometheus:v3.17.0

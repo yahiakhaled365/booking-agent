@@ -16,13 +16,15 @@ def call(path: str, body: dict | None = None, *, token: str = "", staff: str = "
     """Use only the clinic API and keep credentials out of URLs."""
     headers = {"X-Session-Token": token} if token else {}
     if staff:
-        headers["X-Staff-Key"] = staff
+        headers["X-Staff-Token"] = staff
     try:
         response = requests.request("POST" if body is not None else "GET", URL + path,
                                     headers=headers, json=body, timeout=(4, 240 if path == "/me/chat" else 15),
                                     allow_redirects=False)
+        if response.status_code == 429:
+            raise PortalError("Too many attempts. Try again in 15 minutes.")
         if response.status_code in (401, 403):
-            raise PortalError("Access unavailable. Check your staff key or reopen the demo patient.")
+            raise PortalError("Access unavailable. Check your details or sign in again.")
         if response.status_code in (404, 409):
             raise PortalError("This item may have changed. Refresh to check its current status.")
         if response.status_code == 422:

@@ -24,7 +24,7 @@ def worker(live: bool) -> list[str]:
         command += ["-v", f"{ROOT / folder}:/app/{folder}:ro"]
     target = "/app/evals/results" if live else "/out"
     command += ["-v", f"{ROOT / 'security'}:{target}:ro"]
-    return command + ["api" if live else "worker", "python", "-B", "-m", "security.run"]
+    return command + (["tools"] if live else ["worker", "python", "-B"]) + ["-m", "security.run"]
 
 
 def launch(name: str, size: str, live: bool) -> None:

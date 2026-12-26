@@ -234,10 +234,8 @@ metadata.
 $revision = git rev-parse HEAD
 $dirty = [int][bool](git status --porcelain)
 $offline = @(
-    "compose", "run", "--rm", "--no-deps", "--pull", "never",
-    "-e", "EVAL_GIT_REVISION=$revision", "-e", "EVAL_GIT_DIRTY=$dirty",
-    "-v", "${PWD}/app:/app/app:ro", "-v", "${PWD}/tests:/app/tests:ro",
-    "-v", "${PWD}/evals:/app/evals:ro", "api", "python", "-m"
+    "compose", "run", "--rm", "-T",
+    "-e", "EVAL_GIT_REVISION=$revision", "-e", "EVAL_GIT_DIRTY=$dirty", "tools", "-m"
 )
 docker @offline evals.runner --run dev_setup
 docker @offline evals.runner --run all_setup --split all
@@ -593,8 +591,6 @@ real application tools and isolated PostgreSQL. It never sends provider
 traffic. Run from the project root with the Compose database available.
 
 ```powershell
-docker compose run --rm --no-deps --pull never -T `
-  -e AGENT_ARCHITECTURE=multi -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 `
-  -v "${PWD}/app:/app/app:ro" -v "${PWD}/tests:/app/tests:ro" -v "${PWD}/evals:/app/evals:ro" `
-  api python -B -m pytest -p no:cacheprovider -v tests/test_specialists.py tests/test_eval_runner.py::test_matched_execution
+docker compose run --rm -T -e AGENT_ARCHITECTURE=multi -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 `
+  tools -m pytest -p no:cacheprovider -v tests/test_specialists.py tests/test_eval_runner.py::test_matched_execution
 ```

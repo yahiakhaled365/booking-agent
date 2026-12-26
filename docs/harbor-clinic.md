@@ -1,18 +1,16 @@
 # Harbor Clinic
 
 Run from the repository root in Windows PowerShell. Use Docker Desktop with Linux containers.
-For a new checkout, copy the template only if a local file does not exist.
+Create or update the ignored `.env` file. The script adds missing settings, generates every
+local password and token, and never changes or prints an existing value.
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+python setup_env.py
 ```
 
-Set private local database and provider values in the ignored .env file before starting.
-For staff access set STAFF_ACCESS_KEY to a random ASCII value from your password manager.
-The key is checked by FastAPI. Leaving it blank disables staff access. Do not share it with patients.
-Use only the simulated roster on a trusted local computer.
-Set a separate private GRAFANA_PASSWORD before the first start for access to
-[monitoring dashboards](monitoring.md). Grafana listens on localhost port 3000.
+Set LLM_API_KEY in `.env` yourself. DEMO_MODE=1 lets anyone on this computer pick a synthetic
+patient. Set it to 0 to require patient accounts. Use only the simulated roster. Grafana listens
+on localhost port 3000 with the generated GRAFANA_PASSWORD. See [monitoring](monitoring.md).
 
 ```powershell
 docker compose up --build -d --wait
@@ -26,7 +24,7 @@ and the embedding model. No individual model request is needed for startup.
 Use `docker compose down` to stop the project and retain the database volume.
 The UI port can be changed with UI_PORT. API_PORT controls the backend host port.
 
-On a new, empty public database the API bootstraps shared accounting. A missing ledger
+On a new, empty public database the bootstrap job creates shared accounting. A missing ledger
 for an existing clinic requires operator investigation before using paid features.
 See [evaluation safeguards](evaluation.md). Sending chat can spend provider credit.
 Switching patients, navigating, refreshing, reviewing and deciding use no model calls.
@@ -48,26 +46,38 @@ Switching patients, navigating, refreshing, reviewing and deciding use no model 
 
 ## Staff walkthrough
 
-Switch to Staff, enter the private key and filter by Open or Closed. Review the relevant
+Create an individual account once. The command asks for a password of at least 12 characters.
+
+```powershell
+docker compose run --rm tools -m app.accounts nurse.one --staff
+```
+
+Use `--patient ID` for a patient login and `--remove` to delete an account. Running it again
+resets the password and ends open sessions.
+
+Switch to Staff, sign in and filter by Open or Closed. Review the relevant
 request and audit events. Record a short resolution without credentials or medical details.
 Closing a case records an audit event. It cannot change a booking, approve a patient request
 or notify someone. Sign out after review.
 
-The selector is a demo impersonation facility. Anyone with access to the demo can select
-a synthetic patient. The API checks random session credentials and action ownership.
-The existing HTTP chat and decision routes now require X-Session-Token from
-POST /demo/session. The selected session and patient must match. The UI uses
-POST /me/chat with a request UUID and mode, GET /me and the decision endpoints.
-Staff routes including GET /escalations require X-Staff-Key.
-Keep both services local. Phase 13 must add authenticated individual identities, transport
-security, proper role assignment, credential rotation and retention controls.
+With DEMO_MODE=1 the selector is a demo impersonation facility. With 0 it disappears, demo
+tokens stop working and patients sign in. The API checks random session credentials and action
+ownership. POST /chat and the decision routes require X-Session-Token from POST /login or
+POST /demo/session. Staff routes including GET /escalations require X-Staff-Token from
+POST /staff/login. Logins, failures and case views are kept in the append-only access_log table.
+All ports are local. Add a TLS reverse proxy before exposing the portal beyond this computer.
+
+After changing FAQ files, refresh the index without a rebuild.
+
+```powershell
+docker compose run --rm bootstrap
+```
 
 ## Offline checks
 
 ```powershell
 docker compose run --rm --no-deps -T ui python -B -m unittest -q checks
-docker compose run --rm --no-deps -T -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 `
-  -v "${PWD}/evals:/app/evals:ro" api python -B -m pytest -q -p no:cacheprovider tests
+docker compose run --rm -T -e LLM_API_KEY=offline -e LLM_BASE_URL=http://localhost:1 tools -m pytest -q -p no:cacheprovider tests
 ```
 
 Use a database with pgvector installed. The regression suite creates isolated schemas.

@@ -50,6 +50,8 @@ services:
       - ./data/faq:/app/data/faq:ro
       - ./evals:/app/evals:ro
       - ./tests:/app/tests:ro
+      - ./setup_env.py:/app/setup_env.py:ro
+      - ./security:/app/security:ro
       - ./simulation:/app/simulation:ro
       - ./evals/results/runs/phase12b:/out
   mcp:
@@ -65,9 +67,9 @@ services:
     environment: *sandbox
     volumes: *source
   tempo:
-    extends: {file: docker-compose.yml, service: tempo}
+    extends: {file: monitoring/services.yml, service: tempo}
   loki:
-    extends: {file: docker-compose.yml, service: loki}
+    extends: {file: monitoring/services.yml, service: loki}
   prometheus:
     image: prom/prometheus:v3.17.0
     mem_limit: 512m

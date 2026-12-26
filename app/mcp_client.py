@@ -42,8 +42,10 @@ ROUTES = {
 
 @asynccontextmanager
 async def streamable_http_client(url: str) -> AsyncIterator[Any]:
-    """Use the SDK defaults with the current internal trace parent."""
-    async with create_mcp_http_client(headers=telemetry.headers()) as client:
+    """Send the trace parent and only the token that belongs to this service."""
+    tokens = {os.getenv(name): os.getenv(name.replace("URL", "TOKEN"), "") for name, _, _ in ROUTES.values()}
+    headers = {**telemetry.headers(), "authorization": f"Bearer {tokens[url]}"}
+    async with create_mcp_http_client(headers=headers) as client:
         async with transport(url, http_client=client) as streams:
             yield streams
 

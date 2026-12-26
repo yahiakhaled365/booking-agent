@@ -135,12 +135,39 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE IF NOT EXISTS accounts (
+    username text PRIMARY KEY,
+    password_hash text NOT NULL,
+    staff boolean NOT NULL,
+    patient_id integer REFERENCES patients(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (staff = (patient_id IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash text PRIMARY KEY,
+    username text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '8 hours'
+);
+
+CREATE TABLE IF NOT EXISTS access_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT clock_timestamp(),
+    username text NOT NULL,
+    event text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS access_log_user ON access_log (username, ts);
+
 CREATE TABLE IF NOT EXISTS portal_sessions (
     token_hash text PRIMARY KEY,
     session_id text NOT NULL,
     patient_id integer NOT NULL REFERENCES patients(id),
     expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
 );
+
+-- No username marks a demo session, which is refused while demo mode is off.
+ALTER TABLE portal_sessions
+    ADD COLUMN IF NOT EXISTS username text REFERENCES accounts ON DELETE CASCADE;
 
 CREATE TABLE IF NOT EXISTS portal_requests (
     session_id text NOT NULL,
@@ -162,12 +189,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE OR REPLACE FUNCTION prevent_audit_changes() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION 'audit_log is append-only';
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
 END;
 $$;
 
 CREATE OR REPLACE TRIGGER audit_append_only
 BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_log
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_changes();
+
+CREATE OR REPLACE TRIGGER access_append_only
+BEFORE UPDATE OR DELETE OR TRUNCATE ON access_log
 FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_changes();
 
 CREATE TABLE IF NOT EXISTS escalations (

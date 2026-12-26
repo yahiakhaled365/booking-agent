@@ -1,0 +1,17 @@
+# Shared by the clinic and the offline simulation, which must start without clinic secrets.
+services:
+  tempo:
+    image: grafana/tempo:3.1.2
+    mem_limit: 768m
+    command: ["-config.file=/etc/tempo.yaml", "-backend-scheduler.provider.work.compaction.block-retention=24h", "-backend-worker.compaction.block-retention=24h"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+
+  loki:
+    image: grafana/loki:3.7.11
+    mem_limit: 512m
+    command: ["-config.file=/etc/clinic.yaml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION: ${LOKI_RETENTION:-24h}
+    volumes:
+      - ./loki.yaml:/etc/clinic.yaml:ro
